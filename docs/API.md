@@ -105,6 +105,37 @@ Records a **real** experiment result entered by the user. The AI never writes he
 
 ### GET /validation/:id
 
+## Business Idea Validator
+
+A conversation with a critical advisor, then a full, versioned validation report. Used by the frontend's validator page.
+Validations are private to their owner (another user gets 404).
+
+### POST /validator/ideas
+Body `{ title (3-140), description (10-2000), url?, opportunityId? (a business idea from /business/discover), location? }`.
+Creates the validation and the advisor's first reply (1 AI request). 201 → `Validation`. If the AI call fails nothing is kept.
+`Validation`: `{ id, opportunityId, title, description, url, location, messages[{role,content}], reports[Report], realWorldResults[Result], createdAt, updatedAt }`.
+
+### POST /validator/ideas/:id/messages · /regenerate · /restart
+`messages` body `{ content (1-4000) }` adds the founder's message and the advisor's reply. `regenerate` replaces the last advisor reply;
+`restart` starts the conversation again. 1 AI request each. Max 60 messages per validation.
+
+### POST /validator/ideas/:id/report
+Body `{ title?, description? }` (updates the idea first). Web research, then the report (2 AI requests). 201 → `Validation` with a new version.
+`Report`: `{ id, version, title, description, sources, model, createdAt, aiAssessment }`. `aiAssessment` is
+`{ type:"ai_assessment", disclaimer, summary, problem, idealCustomer, demand, marketSize{tam,sam,som,assumptions}, competitors[{name,type,notes,verified}],
+marketGaps[], valueProposition, businessModel, revenue, costs, failureRisks[], successStrategies[], pivots[], scorecard[9 × {key,label,weight,score,reason,evidence,missing,improvement}],
+total (0-100), maxTotal:100, recommendation ("GO" ≥70, "CONDITIONAL GO" ≥50, else "NO-GO"), recommendationReason, verifiedFacts[], assumptions[], missingInfo[], mvp,
+requirements[], sevenDayPlan[], thirtyDayPlan[], interviewQuestions[], experiments[{id,experiment,hypothesis,audience,action,expectedEvidence}], nextSteps[], sources[], researchedAt }`.
+Grounding: a verified fact must contain a URL that web search returned (otherwise it moves to `assumptions` as "Unconfirmed: …");
+a competitor is `verified` only if the research names it. Experiments the founder has recorded results for carry over to the next version with the same id,
+and those results are given to the model as founder evidence.
+
+### PUT /validator/ideas/:id/experiments/:experimentId
+Body `{ actualResult (≤1500), meaning?, nextAction? }`. The founder's real-world result; no AI. Stored apart from the AI report and returned in `realWorldResults[{type:"real_world_result", experimentId, actualResult, meaning, nextAction, recordedAt}]`. 404 for an experiment not in any report.
+
+### GET /validator/ideas · GET /validator/ideas/:id
+List `[{ id, title, reports, latestTotal, updatedAt }]` (newest first, 100 max) · one `Validation`.
+
 ### POST /reports/generate
 `{ "includeSummary"?: true, "regenerate"?: false }` → the report compiled from stored rows (Five U's, advantage, selections, latest portfolio and validation per selection), plus an optional short AI summary. If the AI is unavailable, the report is still produced with `summary: null` and a `summaryNote`.
 

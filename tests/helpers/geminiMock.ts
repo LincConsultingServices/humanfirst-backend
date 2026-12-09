@@ -93,6 +93,28 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
         verdict: 'needs_evidence',
       }
     }
+    case 'validator_advisor':
+      return { reply: 'Who exactly pays for this, and what do they use today instead? Talk to five of them this week before you spend money.' }
+    case 'validator_report': {
+      const keys = [...(system + prompt).matchAll(/(\w+)=[^;(]+\((\d+)\)/g)].map((m) => ({ key: m[1], weight: Number(m[2]) }))
+      return {
+        summary: 'A small local service with some signs of demand that still needs real customers to confirm it.',
+        problem: 'Parents cannot find affordable after-school reading help.', idealCustomer: 'Working parents of 6-10 year olds nearby.',
+        demand: 'Some local discussion found; not yet proven.', marketSize: { tam: 'Not enough reliable data', sam: 'Not enough reliable data', som: 'Not enough reliable data', assumptions: 'Estimate from local school enrolment.' },
+        competitors: [{ name: 'Source one', type: 'Direct', notes: 'Named in research.', verified: true }, { name: 'Imaginary Tutors Inc', type: 'Direct', notes: 'Not in research.', verified: true }],
+        marketGaps: ['Low-cost small groups'], valueProposition: 'Trusted, affordable reading help close to home.', businessModel: 'Monthly subscription', revenue: 'Fees per child', costs: 'Room hire and materials',
+        failureRisks: [{ risk: 'Too few paying parents', why: 'Price sensitivity', severity: 'High', evidence: 'Not yet validated', mitigation: 'Run a paid pilot' }],
+        successStrategies: ['Partner with the library'], pivots: ['Offer online sessions'],
+        scorecard: keys.map((k) => ({ key: k.key, label: k.key, score: Math.ceil(k.weight / 2), reason: 'Based on the conversation.', evidence: 'Not yet validated', missing: 'Customer interviews', improvement: 'Talk to parents' })),
+        recommendationReason: 'Worth a cheap test before investing.',
+        verifiedFacts: [...(src[0] ? [`Local demand was discussed online [${src[0]}]`] : []), 'Half of parents want tutoring [https://made-up.example/stat]'],
+        assumptions: ['Parents will pay monthly'], missingInfo: ['Price parents accept'], mvp: 'One free trial session', requirements: ['A room', 'Reading books'],
+        sevenDayPlan: ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7'], thirtyDayPlan: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
+        interviewQuestions: ['How do you handle reading help today?'],
+        experiments: [{ experiment: 'Parent interviews', hypothesis: 'Parents struggle to find help', audience: 'Local parents', action: 'Interview 10 parents', expectedEvidence: '6 of 10 say yes' }],
+        nextSteps: ['Book 5 interviews'],
+      }
+    }
     case 'report_summary':
       return { summary: 'You have a clear advantage and two paths worth testing.', nextSteps: ['Talk to 5 people', 'Run one experiment', 'Update your portfolio'] }
     default:

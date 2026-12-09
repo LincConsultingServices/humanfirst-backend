@@ -21,6 +21,7 @@ import portfolio from './modules/portfolio.js'
 import reports from './modules/reports.js'
 import { adminRoutes, healthRoutes, usageRoutes } from './modules/system.js'
 import validation from './modules/validation.js'
+import validator from './modules/validator.js'
 import { Authenticator, requireUser } from './plugins/auth.js'
 
 export type BuildOverrides = { db?: Db; redis?: AppRedis; jobs?: JobsProvider | null; logger?: boolean }
@@ -132,7 +133,7 @@ export async function buildApp(config: Config, overrides: BuildOverrides = {}): 
           const ip = req.user!.clientIp ?? (req.headers.authorization ? null : ipOf(req))
           if (ip) await rateLimit(deps, `ip:${ip}`, config.RATE_LIMIT_IP_PER_MIN)
         })
-        for (const mod of [fiveUs, advantage, jobs, business, opportunities, portfolio, validation, reports, usageRoutes]) await mod(p, deps)
+        for (const mod of [fiveUs, advantage, jobs, business, opportunities, portfolio, validation, validator, reports, usageRoutes]) await mod(p, deps)
       })
     },
     { prefix: '/api/v1' },

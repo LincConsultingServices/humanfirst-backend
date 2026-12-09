@@ -76,11 +76,12 @@ export type TestApp = Awaited<ReturnType<typeof testApp>>
 
 /** POST/GET with a fresh assertion for `user` each call. */
 export function client(t: TestApp, user: string) {
-  const call = async (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: unknown, headers: Record<string, string> = {}) =>
+  const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: unknown, headers: Record<string, string> = {}) =>
     t.app.inject({ method, url, payload: payload as never, headers: { authorization: `Bearer ${await mint(user)}`, ...headers } })
   return {
     get: (url: string, headers?: Record<string, string>) => call('GET', url, undefined, headers),
     post: (url: string, body: unknown = {}, headers?: Record<string, string>) => call('POST', url, body, headers),
+    put: (url: string, body: unknown = {}) => call('PUT', url, body),
     del: (url: string) => call('DELETE', url),
   }
 }
