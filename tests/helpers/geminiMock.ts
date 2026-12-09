@@ -50,9 +50,9 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
     case 'job_roles':
       return {
         roles: [
-          { title: 'Community Program Coordinator', whyFit: 'You help people and organise them.', searchQuery: 'program coordinator' },
-          { title: 'Customer Success Associate', whyFit: 'People come to you for help.', searchQuery: 'customer success' },
-          { title: 'Peer Mentor', whyFit: 'Your story helps others.', searchQuery: 'peer mentor' },
+          { title: 'Community Program Coordinator', whyFit: 'You help people and organise them.', searchQuery: 'program coordinator', risk: 'Low', keywords: ['program coordination', 'community outreach'], firstStep: 'Plan one free reading hour at the library and write up how it went.' },
+          { title: 'Customer Success Associate', whyFit: 'People come to you for help.', searchQuery: 'customer success', risk: 'Neutral', keywords: ['customer support'], firstStep: 'Write a one-page guide that answers the questions neighbours ask you most.' },
+          { title: 'Peer Mentor', whyFit: 'Your story helps others.', searchQuery: 'peer mentor', risk: 'Low', keywords: [], firstStep: 'Write down your own story as a short talk you could give to new arrivals.' },
         ],
       }
     case 'business_ideas':

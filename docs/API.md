@@ -61,7 +61,7 @@ Rejected and re-asked once if it mentions a degree, certificate, licence or year
 ```
 → `data: { verified: Job[], aiSuggested: Job[], provider: "adzuna" | null, notice: string | null }`
 
-`Job`: `{ id, kind:"job", sourceType, verified, label, sourceName, sourceUrl, title, company, location, description, whyFit, salary, postedAt, fetchedAt }`
+`Job`: `{ id, kind:"job", sourceType, verified, label, sourceName, sourceUrl, title, company, location, description, whyFit, risk (AI roles only; null for live listings), keywords[], firstStep, salary, postedAt, fetchedAt }`
 - `verified_listing`: comes from the job-listings API. It has a real `sourceUrl` and an external id.
 - `ai_suggested_role`: an AI role idea. It **never** has a company or URL, and its `label` says it is not a listing.
 - With no provider configured, `verified` is empty and `notice` says so.

@@ -21,7 +21,14 @@ const Body = z.object({
 
 const Roles = z.object({
   roles: z
-    .array(z.object({ title: z.string().min(2).max(120), whyFit: z.string().min(10).max(400), searchQuery: z.string().min(2).max(80) }))
+    .array(z.object({
+        title: z.string().min(2).max(120),
+        whyFit: z.string().min(10).max(400),
+        searchQuery: z.string().min(2).max(80),
+        risk: z.enum(['Low', 'Neutral', 'High']),
+        keywords: z.array(z.string().min(2).max(40)).max(5),
+        firstStep: z.string().min(10).max(300),
+      }))
     .min(3)
     .max(6),
 })
@@ -38,6 +45,9 @@ export type JobRow = {
   location: string | null
   description: string | null
   why_fit: string | null
+  ai_risk: 'Low' | 'Neutral' | 'High' | null
+  keywords: string[] | null
+  first_step: string | null
   salary: unknown
   posted_at: Date | null
   fetched_at: Date | null
@@ -57,6 +67,10 @@ export const toJobDto = (r: JobRow) => ({
   location: r.location,
   description: r.description,
   whyFit: r.why_fit,
+  /** AI-disruption risk for AI-suggested roles; null for live listings (not rated). */
+  risk: r.ai_risk,
+  keywords: r.keywords ?? [],
+  firstStep: r.first_step,
   salary: r.salary,
   postedAt: r.posted_at,
   fetchedAt: r.fetched_at,
@@ -101,11 +115,14 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         system: `${BASE_RULES}
 Suggest 3-6 job titles this person could realistically pursue, based on their unfair advantage and Five U's, for the location given.
 These are ROLE IDEAS, not vacancies: never name a hiring company, never include a URL, never say a role is open.
-whyFit: one or two sentences using only what they said. searchQuery: 2-5 plain words a job board search would use.`,
+whyFit: one or two sentences using only what they said. searchQuery: 2-5 plain words a job board search would use.
+risk: how exposed the role is to AI automation (Low = needs human trust, presence or judgment; High = mostly routine screen work).
+keywords: up to 5 resume keywords for the role that the person can back up from their own words.
+firstStep: one small portfolio project or action they can do this week, with no money, to show they can do this role.`,
         prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words:\n${words}\n\nLocation: ${where}\nKeywords they care about: ${keywords.join(', ') || '(none)'}`,
         check: (d) => {
           if (d.roles.some((x) => hasUrl(`${x.title} ${x.whyFit} ${x.searchQuery}`))) return 'do not include URLs'
-          return inventedQualifications(d.roles.map((x) => x.whyFit).join('\n'), words)
+          return inventedQualifications(d.roles.map((x) => `${x.whyFit}\n${x.firstStep}`).join('\n'), words)
         },
       })
 
@@ -138,9 +155,9 @@ whyFit: one or two sentences using only what they said. searchQuery: 2-5 plain w
         const out: JobRow[] = []
         for (const role of r.data.roles) {
           const ins = await c.query<JobRow>(
-            `INSERT INTO job_opportunities (user_id, advantage_id, discovery_hash, source_type, title, location, why_fit)
-             VALUES ($1,$2,$3,'ai_suggested_role',$4,$5,$6) RETURNING *`,
-            [ctx.userId, adv.id, discoveryHash, role.title, where, role.whyFit],
+            `INSERT INTO job_opportunities (user_id, advantage_id, discovery_hash, source_type, title, location, why_fit, ai_risk, keywords, first_step)
+             VALUES ($1,$2,$3,'ai_suggested_role',$4,$5,$6,$7,$8,$9) RETURNING *`,
+            [ctx.userId, adv.id, discoveryHash, role.title, where, role.whyFit, role.risk, role.keywords, role.firstStep],
           )
           out.push(ins.rows[0])
         }
