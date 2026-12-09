@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-09T16:01:58.417Z",
+  "at": "2026-12-09T16:06:54.076Z",
   "mode": "local-mock",
   "mockDelayMs": 1500,
   "results": [
@@ -7,72 +7,103 @@
       "virtualUsers": 50,
       "durationS": 20,
       "scenario": "mixed",
-      "requests": 1043,
-      "rps": 52.1,
-      "avgMs": 696.2,
-      "p50Ms": 64.5,
-      "p95Ms": 3869.2,
-      "p99Ms": 4120.4,
+      "requests": 1364,
+      "rps": 68.2,
+      "avgMs": 795.7,
+      "p50Ms": 51,
+      "p95Ms": 4145.1,
+      "p99Ms": 4348.2,
       "errorRate": 0,
       "statusCounts": {
-        "read:200": 847,
-        "ai:201": 196
+        "read:200": 1074,
+        "ai:201": 289,
+        "read:201": 1
       },
       "errorCodes": {},
-      "geminiCalls": 246,
+      "geminiCalls": 290,
       "providerRateLimited429": 0,
-      "tokensRecorded": 43120
+      "tokensRecorded": 63800
     },
     {
       "virtualUsers": 250,
       "durationS": 20,
       "scenario": "mixed",
-      "requests": 0,
-      "rps": 0,
-      "avgMs": 0,
-      "p50Ms": 0,
-      "p95Ms": 0,
-      "p99Ms": 0,
-      "errorRate": 0,
-      "statusCounts": {},
-      "errorCodes": {},
-      "geminiCalls": 218,
+      "requests": 3425,
+      "rps": 171.3,
+      "avgMs": 1574.2,
+      "p50Ms": 658.1,
+      "p95Ms": 6061.3,
+      "p99Ms": 7093.5,
+      "errorRate": 0.1404,
+      "statusCounts": {
+        "read:200": 2684,
+        "ai:201": 242,
+        "read:201": 18,
+        "read:503": 29,
+        "ai:503": 452
+      },
+      "errorCodes": {
+        "AI_BUSY": 481
+      },
+      "geminiCalls": 260,
       "providerRateLimited429": 0,
-      "tokensRecorded": 0
+      "tokensRecorded": 57200
     },
     {
       "virtualUsers": 500,
       "durationS": 20,
       "scenario": "mixed",
-      "requests": 0,
-      "rps": 0,
-      "avgMs": 0,
-      "p50Ms": 0,
-      "p95Ms": 0,
-      "p99Ms": 0,
-      "errorRate": 0,
-      "statusCounts": {},
-      "errorCodes": {},
-      "geminiCalls": 418,
+      "requests": 4037,
+      "rps": 201.8,
+      "avgMs": 2671.3,
+      "p50Ms": 1469,
+      "p95Ms": 8605.8,
+      "p99Ms": 11609.8,
+      "errorRate": 0.2722,
+      "statusCounts": {
+        "ai:network": 118,
+        "read:network": 437,
+        "read:200": 2691,
+        "ai:201": 211,
+        "read:201": 36,
+        "read:503": 57,
+        "ai:503": 487
+      },
+      "errorCodes": {
+        "Error": 555,
+        "AI_BUSY": 544
+      },
+      "geminiCalls": 247,
       "providerRateLimited429": 0,
-      "tokensRecorded": 0
+      "tokensRecorded": 54340
     },
     {
       "virtualUsers": 1000,
       "durationS": 20,
       "scenario": "mixed",
-      "requests": 0,
-      "rps": 0,
-      "avgMs": 0,
-      "p50Ms": 0,
-      "p95Ms": 0,
-      "p99Ms": 0,
-      "errorRate": 0,
-      "statusCounts": {},
-      "errorCodes": {},
-      "geminiCalls": 852,
+      "requests": 8587,
+      "rps": 429.4,
+      "avgMs": 2584,
+      "p50Ms": 819.4,
+      "p95Ms": 10535.3,
+      "p99Ms": 17765.4,
+      "errorRate": 0.7172,
+      "statusCounts": {
+        "read:network": 4500,
+        "ai:network": 1140,
+        "read:200": 2222,
+        "ai:201": 151,
+        "ai:503": 484,
+        "read:503": 35,
+        "read:201": 55
+      },
+      "errorCodes": {
+        "Error": 5640,
+        "AI_BUSY": 519
+      },
+      "geminiCalls": 206,
       "providerRateLimited429": 0,
-      "tokensRecorded": 0
+      "tokensRecorded": 45320
     }
   ]
 }
