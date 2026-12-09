@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+
+# secrets
+.env
+.env.*
+!.env.example
+.keys/
+*.pem
+
+# local databases / test artefacts
+.pgdev/
+.pgtest/
+.pgprobe/
+*.log
+.DS_Store

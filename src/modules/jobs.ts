@@ -1,0 +1,160 @@
+// Stage 3 – Job discovery.
+// verified_listing rows come only from the configured job-listings API (real ids + URLs).
+// ai_suggested_role rows are role ideas from Gemini: no company, no URL, clearly labelled.
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import { hasUrl, inventedQualifications } from '../ai/guards.js'
+import { BASE_RULES, PROMPT_VERSION } from '../ai/prompts.js'
+import type { Deps } from '../deps.js'
+import { many, tx } from '../db/client.js'
+import { Location, locationText, parse, Regenerate, runStage, Uuid } from '../lib/http.js'
+import { hashInput, norm } from '../lib/util.js'
+import { loadAdvantage, userWords } from './advantage.js'
+import { loadFiveUs } from './fiveUs.js'
+
+const Body = z.object({
+  advantageId: Uuid.optional(),
+  location: Location,
+  keywords: z.array(z.string().trim().min(2).max(60)).max(5).default([]),
+  regenerate: Regenerate,
+})
+
+const Roles = z.object({
+  roles: z
+    .array(z.object({ title: z.string().min(2).max(120), whyFit: z.string().min(10).max(400), searchQuery: z.string().min(2).max(80) }))
+    .min(3)
+    .max(6),
+})
+
+export type JobRow = {
+  id: string
+  advantage_id: string
+  source_type: 'verified_listing' | 'web_search_result' | 'ai_suggested_role'
+  source_name: string | null
+  source_url: string | null
+  external_id: string | null
+  title: string
+  company: string | null
+  location: string | null
+  description: string | null
+  why_fit: string | null
+  salary: unknown
+  posted_at: Date | null
+  fetched_at: Date | null
+  created_at: Date
+}
+
+export const toJobDto = (r: JobRow) => ({
+  id: r.id,
+  kind: 'job' as const,
+  sourceType: r.source_type,
+  verified: r.source_type === 'verified_listing',
+  label: r.source_type === 'verified_listing' ? `Live listing from ${r.source_name}` : r.source_type === 'web_search_result' ? 'Web search result (not a confirmed vacancy)' : 'AI-suggested role (not a job listing)',
+  sourceName: r.source_name,
+  sourceUrl: r.source_url,
+  title: r.title,
+  company: r.company,
+  location: r.location,
+  description: r.description,
+  whyFit: r.why_fit,
+  salary: r.salary,
+  postedAt: r.posted_at,
+  fetchedAt: r.fetched_at,
+  advantageId: r.advantage_id,
+  createdAt: r.created_at,
+})
+
+function group(rows: JobRow[], provider: string | null, notice: string | null) {
+  const dto = rows.map(toJobDto)
+  return {
+    verified: dto.filter((d) => d.verified),
+    aiSuggested: dto.filter((d) => !d.verified),
+    provider,
+    notice,
+  }
+}
+
+export default async function routes(app: FastifyInstance, deps: Deps) {
+  app.post('/jobs/discover', async (req, reply) => {
+    const body = parse(Body, req.body)
+    return runStage(deps, req, reply, async (ctx) => {
+      const adv = await loadAdvantage(deps.db, ctx.userId, body.advantageId)
+      const five = await loadFiveUs(deps.db, ctx.userId, adv.five_us_response_id)
+      const where = locationText(body.location)
+      const keywords = body.keywords.map(norm)
+      const provider = deps.jobs?.name ?? null
+      const discoveryHash = hashInput({ adv: adv.id, where: where.toLowerCase(), keywords, provider, v: PROMPT_VERSION })
+
+      if (!body.regenerate) {
+        const existing = await many<JobRow>(deps.db, 'SELECT * FROM job_opportunities WHERE user_id = $1 AND discovery_hash = $2 ORDER BY source_type, created_at', [ctx.userId, discoveryHash])
+        if (existing.length) return { data: group(existing, provider, null), reused: true }
+      }
+
+      const words = userWords(five, adv)
+      await ctx.beginAi()
+      ctx.progress('suggesting_roles')
+      const r = await deps.gemini.generateJson({
+        ctx: ctx.ai,
+        stage: 'job_roles',
+        tier: 'fast',
+        schema: Roles,
+        system: `${BASE_RULES}
+Suggest 3-6 job titles this person could realistically pursue, based on their unfair advantage and Five U's, for the location given.
+These are ROLE IDEAS, not vacancies: never name a hiring company, never include a URL, never say a role is open.
+whyFit: one or two sentences using only what they said. searchQuery: 2-5 plain words a job board search would use.`,
+        prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words:\n${words}\n\nLocation: ${where}\nKeywords they care about: ${keywords.join(', ') || '(none)'}`,
+        check: (d) => {
+          if (d.roles.some((x) => hasUrl(`${x.title} ${x.whyFit} ${x.searchQuery}`))) return 'do not include URLs'
+          return inventedQualifications(d.roles.map((x) => x.whyFit).join('\n'), words)
+        },
+      })
+
+      // Verified listings: only from the jobs API. A provider failure is reported, never papered over.
+      let notice: string | null = null
+      const listings: { role: string; l: Awaited<ReturnType<NonNullable<Deps['jobs']>['search']>>[number] }[] = []
+      if (deps.jobs) {
+        ctx.progress('searching_listings', { provider: deps.jobs.name })
+        const seen = new Set<string>()
+        const results = await Promise.allSettled(r.data.roles.slice(0, 4).map((role) => deps.jobs!.search({ what: role.searchQuery, where: [body.location.city, body.location.region].filter(Boolean).join(' ') }, ctx.signal)))
+        results.forEach((res, i) => {
+          if (res.status !== 'fulfilled') return
+          for (const l of res.value) {
+            if (seen.has(l.externalId)) continue
+            seen.add(l.externalId)
+            listings.push({ role: r.data.roles[i].title, l })
+          }
+        })
+        const failed = results.filter((x) => x.status === 'rejected').length
+        if (failed) {
+          req.log.warn({ provider: deps.jobs.name, failed }, 'jobs provider search failed')
+          notice = `Live job listings could not be fully loaded from ${deps.jobs.name} right now; role suggestions are shown.`
+        } else if (!listings.length) notice = `No live listings were found on ${deps.jobs.name} for these roles in ${where}.`
+      } else {
+        notice = 'No job-listings source is connected, so only AI-suggested roles are shown. These are not vacancies.'
+      }
+
+      const rows = await tx(deps.db, async (c) => {
+        await c.query('DELETE FROM job_opportunities WHERE user_id = $1 AND discovery_hash = $2 AND id NOT IN (SELECT job_opportunity_id FROM selected_opportunities WHERE user_id = $1 AND job_opportunity_id IS NOT NULL)', [ctx.userId, discoveryHash])
+        const out: JobRow[] = []
+        for (const role of r.data.roles) {
+          const ins = await c.query<JobRow>(
+            `INSERT INTO job_opportunities (user_id, advantage_id, discovery_hash, source_type, title, location, why_fit)
+             VALUES ($1,$2,$3,'ai_suggested_role',$4,$5,$6) RETURNING *`,
+            [ctx.userId, adv.id, discoveryHash, role.title, where, role.whyFit],
+          )
+          out.push(ins.rows[0])
+        }
+        for (const { role, l } of listings) {
+          const ins = await c.query<JobRow>(
+            `INSERT INTO job_opportunities (user_id, advantage_id, discovery_hash, source_type, source_name, source_url, external_id, title, company, location, description, why_fit, salary, posted_at, fetched_at)
+             VALUES ($1,$2,$3,'verified_listing',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, now()) RETURNING *`,
+            [ctx.userId, adv.id, discoveryHash, deps.jobs!.name, l.url, l.externalId, l.title, l.company, l.location, l.description, `Matches the suggested role "${role}".`, l.salary, l.postedAt],
+          )
+          out.push(ins.rows[0])
+        }
+        return out
+      })
+      return { data: group(rows, provider, notice), status: 201 }
+    })
+  })
+}

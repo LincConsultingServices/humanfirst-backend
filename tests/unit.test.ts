@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+import { inventedQualifications, keepRealQuotes, splitEvidence } from '../src/ai/guards.js'
+import { AiLimits } from '../src/ai/limits.js'
+import { loadConfig } from '../src/config.js'
+import { createMetrics } from '../src/lib/metrics.js'
+import { createRedis } from '../src/lib/redis.js'
+import { hashInput, stableStringify } from '../src/lib/util.js'
+import { PUBLIC_KEY_PEM } from './helpers/setup.js'
+
+describe('guards', () => {
+  const words = 'I taught myself bookkeeping. I moved countries at fifteen.'
+  it('flags qualifications the user never stated', () => {
+    expect(inventedQualifications('She holds an MBA and is a certified accountant with 10 years of experience', words)).toMatch(/MBA|certified|10 years/)
+  })
+  it('allows qualifications the user did state', () => {
+    expect(inventedQualifications('Has a bachelor\'s degree', "I finished my bachelor's degree in 2019")).toBeNull()
+    expect(inventedQualifications('Self-taught bookkeeping', words)).toBeNull()
+  })
+  it('keeps only verbatim quotes', () => {
+    expect(keepRealQuotes([{ quote: 'taught myself bookkeeping' }, { quote: 'ran a Fortune 500 company' }], words)).toHaveLength(1)
+  })
+  it('moves uncited evidence to assumptions', () => {
+    const r = splitEvidence(
+      [{ claim: 'real', sourceUrl: 'https://a.example/1' }, { claim: 'fake', sourceUrl: 'https://made-up.example' }],
+      ['existing'],
+      [{ url: 'https://a.example/1', title: 'A' }],
+    )
+    expect(r.evidence).toEqual([{ claim: 'real', url: 'https://a.example/1', title: 'A' }])
+    expect(r.assumptions).toEqual(['existing', 'fake'])
+  })
+})
+
+describe('hashing', () => {
+  it('is stable across key order', () => {
+    expect(stableStringify({ b: 1, a: [1, { d: 2, c: 3 }] })).toBe('{"a":[1,{"c":3,"d":2}],"b":1}')
+    expect(hashInput({ x: 1, y: 2 })).toBe(hashInput({ y: 2, x: 1 }))
+  })
+})
+
+describe('config', () => {
+  const base = { DATABASE_URL: 'postgres://x', REDIS_URL: 'redis://x', AUTH_ASSERTION_PUBLIC_KEY: 'k' }
+  it('refuses memory redis and missing CORS in production', () => {
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production', REDIS_URL: 'memory://', CORS_ORIGINS: 'https://a' })).toThrow(/memory/)
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/CORS_ORIGINS/)
+  })
+  it('never echoes secret values in errors', () => {
+    try {
+      loadConfig({ REDIS_URL: 'redis://x', AUTH_ASSERTION_PUBLIC_KEY: 'k', GEMINI_API_KEY: 'AIzaSECRET', PORT: 'not-a-port' })
+    } catch (e) {
+      expect(String(e)).not.toContain('AIzaSECRET')
+    }
+  })
+})
+
+describe('quota reservation (Redis Lua)', async () => {
+  const redis = await createRedis('memory://')
+  const config = loadConfig({ DATABASE_URL: 'postgres://x', REDIS_URL: 'memory://', AUTH_ASSERTION_PUBLIC_KEY: PUBLIC_KEY_PEM, QUOTA_DAILY_REQUESTS: '2', QUOTA_DAILY_TOKENS: '1000', QUOTA_MONTHLY_TOKENS: '1500' })
+  const limits = new AiLimits(redis, config, createMetrics())
+
+  it('reserves, reconciles and releases atomically', async () => {
+    await redis.flushall()
+    const r1 = await limits.reserve('u1', 1, 600)
+    await expect(limits.reserve('u1', 0, 600)).rejects.toMatchObject({ code: 'QUOTA_EXCEEDED' })
+    await limits.reconcile(r1, 200) // provider used less than estimated
+    expect((await limits.usage('u1')).dailyTokens.used).toBe(200)
+    const r2 = await limits.reserve('u1', 1, 700)
+    await limits.release(r2)
+    const u = await limits.usage('u1')
+    expect(u.dailyTokens.used).toBe(200)
+    expect(u.dailyRequests.used).toBe(1)
+  })
+  it('enforces daily request and monthly token limits', async () => {
+    await redis.flushall()
+    await limits.reserve('u2', 1, 0)
+    await limits.reserve('u2', 1, 0)
+    await expect(limits.reserve('u2', 1, 0)).rejects.toMatchObject({ code: 'QUOTA_EXCEEDED', details: { limit: 'daily_requests' } })
+    await redis.set(`hfb:q:tok:m:u3:${new Date().toISOString().slice(0, 7)}`, '1400')
+    await expect(limits.reserve('u3', 0, 200)).rejects.toMatchObject({ details: { limit: 'monthly_tokens' } })
+  })
+  it('never lets concurrent reservations overshoot the budget', async () => {
+    await redis.flushall()
+    const results = await Promise.allSettled(Array.from({ length: 20 }, () => limits.reserve('u4', 0, 100)))
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(10)
+    expect((await limits.usage('u4')).dailyTokens.used).toBe(1000)
+  })
+  it('global semaphore caps concurrent AI work', async () => {
+    await redis.flushall()
+    const c2 = loadConfig({ DATABASE_URL: 'postgres://x', REDIS_URL: 'memory://', AUTH_ASSERTION_PUBLIC_KEY: PUBLIC_KEY_PEM, AI_GLOBAL_CONCURRENCY: '2', AI_QUEUE_WAIT_MS: '200' })
+    const l2 = new AiLimits(redis, c2, createMetrics())
+    let active = 0
+    let peak = 0
+    const job = () =>
+      l2.withSlot(async () => {
+        active++
+        peak = Math.max(peak, active)
+        await new Promise((r) => setTimeout(r, 400))
+        active--
+      })
+    const results = await Promise.allSettled([job(), job(), job()])
+    expect(peak).toBeLessThanOrEqual(2)
+    expect(results.filter((r) => r.status === 'rejected')[0]).toMatchObject({ reason: { code: 'AI_BUSY' } })
+  })
+})

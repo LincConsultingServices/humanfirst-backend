@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+.env.*
+.keys
+.pgdev
+.pgtest
+load-results
+.git

@@ -1,0 +1,51 @@
+# Build → push → migrate → deploy to Cloud Run. See docs/DEPLOYMENT.md for one-time setup.
+#   gcloud builds submit --config cloudbuild.yaml --substitutions=_REGION=us-central1,_SERVICE=human-first-backend
+substitutions:
+  _REGION: us-central1
+  _SERVICE: human-first-backend
+  _REPO: backend
+  _TAG: latest
+  _VPC_CONNECTOR: hfb-connector
+  _SQL_INSTANCE: ''   # PROJECT:REGION:INSTANCE (Cloud SQL), used by the migrate job
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_TAG}', '.']
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ['push', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_TAG}']
+  - id: migrate
+    # Runs the migration as a Cloud Run job using the same image and secrets.
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        gcloud run jobs deploy ${_SERVICE}-migrate --region ${_REGION} \
+          --image ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_TAG} \
+          --command node --args dist/src/db/migrate.js \
+          --vpc-connector ${_VPC_CONNECTOR} \
+          --set-secrets DATABASE_URL=hfb-database-url:latest \
+          --execute-now --wait
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_TAG}
+      - --region=${_REGION}
+      - --vpc-connector=${_VPC_CONNECTOR}
+      - --concurrency=80
+      - --cpu=1
+      - --memory=512Mi
+      - --min-instances=1
+      - --max-instances=20
+      - --timeout=300
+      - --set-secrets=DATABASE_URL=hfb-database-url:latest,REDIS_URL=hfb-redis-url:latest,GEMINI_API_KEY=hfb-gemini-api-key:latest,AUTH_ASSERTION_PUBLIC_KEY=hfb-assertion-public-key:latest,ADMIN_API_TOKEN=hfb-admin-token:latest,METRICS_TOKEN=hfb-metrics-token:latest
+      - --set-env-vars=NODE_ENV=production,CORS_ORIGINS=https://humanfirstbykk.com,LOG_LEVEL=info
+
+images:
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_TAG}'

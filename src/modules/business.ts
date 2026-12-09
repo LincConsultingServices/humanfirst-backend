@@ -1,0 +1,132 @@
+// Stage 4 – Business discovery. Every claim is either evidence (cites a URL that search grounding
+// actually returned) or an assumption. Uncited "evidence" is moved to assumptions.
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import { inventedQualifications, splitEvidence } from '../ai/guards.js'
+import { BASE_RULES, PROMPT_VERSION } from '../ai/prompts.js'
+import type { Deps } from '../deps.js'
+import { many, tx } from '../db/client.js'
+import { Location, locationText, parse, Regenerate, runStage, Uuid } from '../lib/http.js'
+import { hashInput } from '../lib/util.js'
+import { loadAdvantage, userWords } from './advantage.js'
+import { loadFiveUs } from './fiveUs.js'
+
+const Body = z.object({
+  advantageId: Uuid.optional(),
+  location: Location,
+  constraints: z
+    .object({ budget: z.string().trim().max(80).optional(), hoursPerWeek: z.number().int().min(1).max(80).optional(), notes: z.string().trim().max(400).optional() })
+    .default({}),
+  regenerate: Regenerate,
+})
+
+const Opps = z.object({
+  opportunities: z
+    .array(
+      z.object({
+        title: z.string().min(3).max(140),
+        problem: z.string().min(10).max(600),
+        solution: z.string().min(10).max(600),
+        audience: z.string().min(3).max(300),
+        risk: z.enum(['Low', 'Neutral', 'High']),
+        whyFit: z.string().min(10).max(500),
+        assumptions: z.array(z.string().min(3).max(300)).max(6),
+        evidence: z.array(z.object({ claim: z.string().min(3).max(300), sourceUrl: z.string().max(2000) })).max(6),
+      }),
+    )
+    .min(2)
+    .max(5),
+})
+
+export type BusinessRow = {
+  id: string
+  advantage_id: string
+  title: string
+  problem: string
+  solution: string
+  audience: string
+  risk: 'Low' | 'Neutral' | 'High'
+  why_fit: string | null
+  assumptions: string[]
+  evidence: { claim: string; url: string; title: string }[]
+  model: string
+  created_at: Date
+}
+
+export const toBusinessDto = (r: BusinessRow) => ({
+  id: r.id,
+  kind: 'business' as const,
+  label: 'AI-generated idea',
+  title: r.title,
+  problem: r.problem,
+  solution: r.solution,
+  audience: r.audience,
+  risk: r.risk,
+  whyFit: r.why_fit,
+  assumptions: r.assumptions,
+  evidence: r.evidence,
+  evidenceNote: r.evidence.length ? 'Evidence items link to the web sources found during research.' : 'No web evidence was found; every point is an assumption to test.',
+  advantageId: r.advantage_id,
+  model: r.model,
+  createdAt: r.created_at,
+})
+
+export default async function routes(app: FastifyInstance, deps: Deps) {
+  app.post('/business/discover', async (req, reply) => {
+    const body = parse(Body, req.body)
+    return runStage(deps, req, reply, async (ctx) => {
+      const adv = await loadAdvantage(deps.db, ctx.userId, body.advantageId)
+      const five = await loadFiveUs(deps.db, ctx.userId, adv.five_us_response_id)
+      const where = locationText(body.location)
+      const discoveryHash = hashInput({ adv: adv.id, where: where.toLowerCase(), constraints: body.constraints, v: PROMPT_VERSION })
+
+      if (!body.regenerate) {
+        const existing = await many<BusinessRow>(deps.db, 'SELECT * FROM business_opportunities WHERE user_id = $1 AND discovery_hash = $2 ORDER BY created_at', [ctx.userId, discoveryHash])
+        if (existing.length) return { data: { opportunities: existing.map(toBusinessDto), sources: [] as unknown[] }, reused: true }
+      }
+
+      const words = userWords(five, adv)
+      await ctx.beginAi()
+      ctx.progress('researching_market')
+      const research = await deps.gemini.research({
+        ctx: ctx.ai,
+        stage: 'business_research',
+        system: 'You are a market researcher. Search the web and report concrete, current facts with where they came from. Do not guess numbers.',
+        query: `Local problems, unmet needs and existing services in ${where} related to: ${adv.statement}. Constraints: ${JSON.stringify(body.constraints)}. Report facts about demand, existing providers and prices.`,
+      })
+
+      ctx.progress('generating_ideas', { sources: research.data.sources.length })
+      const sourceList = research.data.sources.map((s, i) => `[${i + 1}] ${s.url} — ${s.title}`).join('\n') || '(no sources found)'
+      const r = await deps.gemini.generateJson({
+        ctx: ctx.ai,
+        stage: 'business_ideas',
+        tier: 'deep',
+        schema: Opps,
+        system: `${BASE_RULES}
+Propose 2-5 small business ideas this person is unusually well placed to start in their location, using their unfair advantage.
+- evidence: ONLY claims supported by the research notes, each with sourceUrl copied EXACTLY from the numbered source list. If there is no source, it is not evidence.
+- assumptions: everything else you believe but cannot cite (customer demand, pricing, willingness to pay…).
+- risk: Low/Neutral/High for AI disruption and execution risk.
+- whyFit: tie it to their own words; never invent qualifications.`,
+        prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words:\n${words}\n\nLocation: ${where}\nConstraints: ${JSON.stringify(body.constraints)}\n\n### Research notes\n${research.data.notes || '(none)'}\n\n### Sources\n${sourceList}`,
+        check: (d) => inventedQualifications(d.opportunities.map((o) => o.whyFit).join('\n'), words),
+      })
+
+      const rows = await tx(deps.db, async (c) => {
+        await c.query('DELETE FROM business_opportunities WHERE user_id = $1 AND discovery_hash = $2 AND id NOT IN (SELECT business_opportunity_id FROM selected_opportunities WHERE user_id = $1 AND business_opportunity_id IS NOT NULL)', [ctx.userId, discoveryHash])
+        const out: BusinessRow[] = []
+        for (const o of r.data.opportunities) {
+          const { evidence, assumptions } = splitEvidence(o.evidence, o.assumptions, research.data.sources)
+          const ins = await c.query<BusinessRow>(
+            `INSERT INTO business_opportunities (user_id, advantage_id, discovery_hash, title, problem, solution, audience, risk, why_fit, assumptions, evidence, model)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+            [ctx.userId, adv.id, discoveryHash, o.title, o.problem, o.solution, o.audience, o.risk, o.whyFit, JSON.stringify(assumptions), JSON.stringify(evidence), r.model],
+          )
+          out.push(ins.rows[0])
+        }
+        return out
+      })
+      return { data: { opportunities: rows.map(toBusinessDto), sources: research.data.sources }, status: 201 }
+    })
+  })
+}
