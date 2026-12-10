@@ -331,7 +331,10 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         stage: 'validator_report',
         tier: 'deep',
         schema: Report,
-        thinking: 'high',
+        looseSchema: true, // the report schema is too large for Gemini's constrained decoding with every limit
+        thinking: 'medium',
+        maxOutputTokens: 16_000,
+        timeoutMs: 150_000, // a full report is long; research (≤90 s) + this stays under the website's 300 s limit
         system: `${ADVISOR_RULES}\n${BASE_RULES}\nReturn the full structured Business Idea Validation Report.`,
         prompt: `${context}
 

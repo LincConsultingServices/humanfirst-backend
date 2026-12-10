@@ -51,6 +51,18 @@ export function jsonSchemaOf(schema: z.ZodType): Record<string, unknown> {
   return js
 }
 
+const SIZE_KEYWORDS = new Set(['minLength', 'maxLength', 'minItems', 'maxItems'])
+
+/**
+ * The same schema without length/count limits. Gemini refuses large schemas whose limits make
+ * "too many states"; the full Zod schema still validates the answer on our side (with a repair re-ask).
+ */
+export function withoutSizeLimits(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withoutSizeLimits)
+  if (!node || typeof node !== 'object') return node
+  return Object.fromEntries(Object.entries(node as Record<string, unknown>).filter(([k]) => !SIZE_KEYWORDS.has(k)).map(([k, v]) => [k, withoutSizeLimits(v)]))
+}
+
 function parseJsonText(text: string): unknown {
   const t = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
   return JSON.parse(t)
@@ -80,10 +92,15 @@ export class GeminiService {
     maxOutputTokens?: number
     thinking?: 'low' | 'medium' | 'high'
     check?: (data: z.infer<S>) => string | null
+    /** Send the schema to Gemini without length/count limits (for very large schemas). Zod still enforces them. */
+    looseSchema?: boolean
+    /** Per-attempt timeout for unusually long answers; defaults to GEMINI_TIMEOUT_MS. */
+    timeoutMs?: number
   }): Promise<{ data: z.infer<S>; model: string; usage: Usage; usageLogId: string | null }> {
     const maxOut = opts.maxOutputTokens ?? (opts.tier === 'deep' ? this.config.GEMINI_MAX_OUTPUT_TOKENS_DEEP : this.config.GEMINI_MAX_OUTPUT_TOKENS_FAST)
     const system = `Task: ${opts.stage}\n${opts.system}`
-    const responseJsonSchema = jsonSchemaOf(opts.schema)
+    const full = jsonSchemaOf(opts.schema)
+    const responseJsonSchema = opts.looseSchema ? (withoutSizeLimits(full) as Record<string, unknown>) : full
     const contents: { role: 'user' | 'model'; parts: { text: string }[] }[] = [{ role: 'user', parts: [{ text: opts.prompt }] }]
 
     return this.run(opts.ctx, opts.stage, opts.tier, system.length + opts.prompt.length, maxOut * 2, async (call) => {
@@ -98,7 +115,7 @@ export class GeminiService {
             maxOutputTokens: maxOut,
             thinkingConfig: { thinkingLevel: opts.thinking ?? (opts.tier === 'deep' ? 'medium' : 'low') },
           },
-        }, this.config.GEMINI_TIMEOUT_MS)
+        }, opts.timeoutMs ?? this.config.GEMINI_TIMEOUT_MS)
         const text = textOf(res)
         let problem: string
         try {

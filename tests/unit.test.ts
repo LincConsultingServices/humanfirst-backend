@@ -101,3 +101,11 @@ describe('quota reservation (Redis Lua)', async () => {
     expect(results.filter((r) => r.status === 'rejected')[0]).toMatchObject({ reason: { code: 'AI_BUSY' } })
   })
 })
+
+describe('withoutSizeLimits', () => {
+  it('drops length and count limits but keeps the structure', async () => {
+    const { withoutSizeLimits } = await import('../src/ai/gemini.js')
+    const out = withoutSizeLimits({ type: 'object', properties: { a: { type: 'string', minLength: 2, maxLength: 9 }, b: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', maxLength: 4 } }, c: { enum: ['x'] } }, required: ['a'] })
+    expect(out).toEqual({ type: 'object', properties: { a: { type: 'string' }, b: { type: 'array', items: { type: 'string' } }, c: { enum: ['x'] } }, required: ['a'] })
+  })
+})
