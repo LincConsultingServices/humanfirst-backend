@@ -38,8 +38,7 @@ const Opps = z.object({
         evidence: z.array(z.object({ claim: z.string().min(3).max(300), sourceUrl: z.string().max(2000) })).max(6),
       }),
     )
-    .min(2)
-    .max(5),
+    .length(5), // the person picks their top 3 of 5
 })
 
 export type BusinessRow = {
@@ -109,13 +108,20 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         tier: 'deep',
         schema: Opps,
         system: `${BASE_RULES}
-Propose 2-5 small business ideas this person is unusually well placed to start in their location, using their unfair advantage.
+Propose EXACTLY 5 different small business ideas this person is unusually well placed to start in their location. Each one solves a different real, everyday problem people would pay to fix.
+- Build every idea from their unfair advantage: the people it names, the problem it names, and the skills and lived experience behind it. Each "problem" must be one the advantage makes them especially able to solve.
+- Make the 5 genuinely different: different problems, or different groups of people, or different ways to help (teaching, a service, a small product, a community, a tool). Never 5 versions of the same idea.
+- problem: one or two plain sentences about the people and their pain, not about the person.
 - evidence: ONLY claims supported by the research notes, each with sourceUrl copied EXACTLY from the numbered source list. If there is no source, it is not evidence.
 - assumptions: everything else you believe but cannot cite (customer demand, pricing, willingness to pay…).
 - risk: Low/Neutral/High for AI disruption and execution risk.
 - whyFit: tie it to their own words; never invent qualifications.`,
         prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words:\n${words}\n\nLocation: ${where}\nConstraints: ${JSON.stringify(body.constraints)}\n\n### Research notes\n${research.data.notes || '(none)'}\n\n### Sources\n${sourceList}`,
-        check: (d) => inventedQualifications(d.opportunities.map((o) => o.whyFit).join('\n'), words),
+        check: (d) => {
+          const titles = new Set(d.opportunities.map((o) => o.title.trim().toLowerCase()))
+          if (titles.size < d.opportunities.length) return 'the 5 ideas must have 5 different titles and solve different problems'
+          return inventedQualifications(d.opportunities.map((o) => o.whyFit).join('\n'), words)
+        },
       })
 
       const rows = await tx(deps.db, async (c) => {

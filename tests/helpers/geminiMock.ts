@@ -75,6 +75,9 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
             evidence: [...(src[0] ? [{ claim: 'Demand exists locally', sourceUrl: src[0] }] : []), { claim: 'Made-up statistic', sourceUrl: 'https://not-a-real-source.example/fake' }],
           },
           { title: 'Resume clinic', problem: 'Job seekers struggle with resumes.', solution: 'Weekly drop-in clinic.', audience: 'Job seekers', risk: 'Neutral', whyFit: 'People ask you for help.', assumptions: [], evidence: [] },
+          { title: 'Form-filling help desk', problem: 'Newcomers get stuck on official forms.', solution: 'Saturday help desk at the library.', audience: 'New arrivals', risk: 'Low', whyFit: 'Neighbours ask you to fill forms.', assumptions: [], evidence: [] },
+          { title: 'Family shop bookkeeping', problem: 'Small family shops lose track of money.', solution: 'Monthly bookkeeping visits.', audience: 'Family-run shops', risk: 'Neutral', whyFit: 'You taught yourself bookkeeping for your family shop.', assumptions: [], evidence: [] },
+          { title: 'English for new arrivals', problem: 'Teenagers who just moved struggle with English at school.', solution: 'After-school English and reading group.', audience: 'Newly arrived teens', risk: 'Low', whyFit: 'You learned English from scratch at fifteen.', assumptions: [], evidence: [] },
         ],
       }
     case 'portfolio_job':

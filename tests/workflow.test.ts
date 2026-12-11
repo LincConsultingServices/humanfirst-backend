@@ -41,6 +41,7 @@ describe('full workflow', () => {
 
     const biz = await c.post('/api/v1/business/discover', { location: { city: 'Houston', region: 'TX', country: 'US' } })
     expect(biz.statusCode).toBe(201)
+    expect(biz.json().data.opportunities).toHaveLength(5) // always 5 to pick the top 3 from
     const first = biz.json().data.opportunities[0]
     // evidence keeps only URLs returned by search grounding; the fabricated one became an assumption
     expect(first.evidence.map((e: { url: string }) => e.url)).toEqual(['https://example.org/source-1'])
