@@ -6,6 +6,7 @@
 import { randomBytes } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
+import { enforce, InputCheck, inputCheckRules, precheck } from '../ai/inputCheck.js'
 import { BASE_RULES, PROMPT_VERSION } from '../ai/prompts.js'
 import type { Deps } from '../deps.js'
 import { many, one, type Queryable } from '../db/client.js'
@@ -49,7 +50,9 @@ export const recommend = (total: number) => (total >= 70 ? 'GO' : total >= 50 ? 
 const t = (max: number, min = 0) => z.string().min(min).max(max)
 const list = (item: number, maxItems: number, minItems = 0) => z.array(t(item, 2)).min(minItems).max(maxItems)
 
-const Advisor = z.object({ reply: t(2000, 1) })
+const Advisor = z.object({ reply: t(2000, 1), inputCheck: InputCheck })
+const IDEA_FIELDS = { title: 'idea name', description: 'idea description' }
+const IDEA_ASK = 'Please describe your idea in real words: what you would sell, and to whom.'
 
 const Report = z.object({
   summary: t(1500, 20),
@@ -205,7 +208,7 @@ const experimentId = () => `e_${randomBytes(6).toString('hex')}`
 
 export default async function routes(app: FastifyInstance, deps: Deps) {
   /** One advisor turn appended to the conversation (reserves one AI request). */
-  async function advise(ctx: StageCtx, v: ValidationRow, messages: Msg[]) {
+  async function advise(ctx: StageCtx, v: ValidationRow, messages: Msg[], opts: { checkIdea?: boolean } = {}) {
     await ctx.beginAi()
     ctx.progress('advising')
     const context = await founderContext(deps, v)
@@ -214,9 +217,13 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
       stage: 'validator_advisor',
       tier: 'fast',
       schema: Advisor,
-      system: `${ADVISOR_RULES}\nReturn { "reply": "…" }: under 180 words, plain text, short paragraphs or "-" bullets, no markdown headings.`,
+      system: `${ADVISOR_RULES}
+Return { "reply": "…", "inputCheck": … }: reply under 180 words, plain text, short paragraphs or "-" bullets, no markdown headings.
+If the founder's latest message is random letters or has no understandable meaning, do NOT give advice on it: say kindly that you couldn't understand it and ask them to say it again in their own words.
+${opts.checkIdea ? inputCheckRules(Object.keys(IDEA_FIELDS)) + '\nCheck the idea title and description in the first message.' : 'inputCheck: always { "clear": true, "unclear": [] } (the idea was checked when it was created).'}`,
       prompt: `${context}\n\n---\nCONVERSATION SO FAR:\n${transcript(messages)}\n\nWrite the ADVISOR's next reply.`,
     })
+    if (opts.checkIdea) enforce(r.data.inputCheck, IDEA_FIELDS, IDEA_ASK)
     return [...messages, { role: 'assistant' as const, content: r.data.reply.trim() }]
   }
 
@@ -231,6 +238,7 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
 
   app.post('/validator/ideas', async (req, reply) => {
     const body = parse(CreateBody, req.body)
+    precheck({ title: body.title, description: body.description }, IDEA_FIELDS, IDEA_ASK)
     return runStage(deps, req, reply, async (ctx) => {
       if (body.opportunityId) {
         const o = await one(deps.db, 'SELECT id FROM business_opportunities WHERE id = $1 AND user_id = $2', [body.opportunityId, ctx.userId])
@@ -246,7 +254,7 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         [ctx.userId, body.opportunityId ?? null, draft.title, draft.description, draft.url, body.location || null, JSON.stringify([{ role: 'user', content: opening(draft) }])],
       ))!
       try {
-        const saved = await save(v, await advise(ctx, v, v.messages))
+        const saved = await save(v, await advise(ctx, v, v.messages, { checkIdea: true }))
         await audit(deps, req, 'validator.created', { type: 'idea_validation', id: v.id })
         return { data: await detail(deps.db, saved), status: 201 }
       } catch (e) {
@@ -306,6 +314,7 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
   app.post<{ Params: { id: string } }>('/validator/ideas/:id/report', async (req, reply) => {
     const id = parse(Uuid, req.params.id)
     const body = parse(ReportBody, req.body ?? {})
+    precheck({ title: body.title, description: body.description }, IDEA_FIELDS, IDEA_ASK)
     return runStage(deps, req, reply, async (ctx) => {
       let v = await load(deps.db, ctx.userId, id)
       if (body.title || body.description) v = await save(v, v.messages, body)

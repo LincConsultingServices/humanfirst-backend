@@ -3,6 +3,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { inventedQualifications, splitEvidence } from '../ai/guards.js'
+import { precheck } from '../ai/inputCheck.js'
 import { BASE_RULES, PROMPT_VERSION } from '../ai/prompts.js'
 import type { Deps } from '../deps.js'
 import { many, tx } from '../db/client.js'
@@ -10,6 +11,9 @@ import { Location, locationText, parse, Regenerate, runStage, Uuid } from '../li
 import { hashInput } from '../lib/util.js'
 import { loadAdvantage, userWords } from './advantage.js'
 import { loadFiveUs } from './fiveUs.js'
+
+const LOCATION_FIELDS = { city: 'city', region: 'state or region', country: 'country' }
+const LOCATION_ASK = 'Please type a real place name, for example “Houston”, “Texas”, “United States”.'
 
 const Body = z.object({
   advantageId: Uuid.optional(),
@@ -77,6 +81,8 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
     return runStage(deps, req, reply, async (ctx) => {
       const adv = await loadAdvantage(deps.db, ctx.userId, body.advantageId)
       const five = await loadFiveUs(deps.db, ctx.userId, adv.five_us_response_id)
+      precheck(body.location, LOCATION_FIELDS, LOCATION_ASK)
+      precheck({ notes: body.constraints.notes, budget: body.constraints.budget }, { notes: 'notes', budget: 'budget' }, 'Please write them in real words, or leave them blank.')
       const where = locationText(body.location)
       const discoveryHash = hashInput({ adv: adv.id, where: where.toLowerCase(), constraints: body.constraints, v: PROMPT_VERSION })
 

@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { inventedQualifications, keepRealQuotes } from '../ai/guards.js'
+import { enforce, InputCheck, inputCheckRules, precheckAll } from '../ai/inputCheck.js'
 import { BASE_RULES, fiveUsBlock, PROMPT_VERSION, sourceText } from '../ai/prompts.js'
 import type { Deps } from '../deps.js'
 import { one, type Queryable } from '../db/client.js'
@@ -15,6 +16,8 @@ const Body = z.object({
   followUpAnswers: z.array(z.string().trim().max(1500)).max(5).default([]),
   regenerate: Regenerate,
 })
+
+const FOLLOW_UP_ASK = 'Please answer in a few real words about yourself, or leave a question blank to skip it.'
 
 const Advantage = z.object({
   statement: z.string().min(10).max(300),
@@ -70,15 +73,18 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
       if (!five.analysis) throw new AppError('PRECONDITION_FAILED', "Please analyze your Five U's first.")
       const questions = five.analysis.followUpQuestions
       const followUps = body.followUpAnswers
-        .map((a, i) => ({ question: questions[i] ?? `Question ${i + 1}`, answer: norm(a) }))
+        .map((a, i) => ({ n: i + 1, question: questions[i] ?? `Question ${i + 1}`, answer: norm(a) }))
         .filter((x) => x.answer.length > 0)
-      const inputHash = hashInput({ five: five.input_hash, followUps, v: PROMPT_VERSION })
+      const stored = followUps.map(({ question, answer }) => ({ question, answer })) // what is saved and hashed (unchanged shape)
+      const inputHash = hashInput({ five: five.input_hash, followUps: stored, v: PROMPT_VERSION })
 
       if (!body.regenerate) {
         const existing = await one<AdvantageRow>(deps.db, 'SELECT * FROM unfair_advantages WHERE user_id = $1 AND input_hash = $2 AND superseded_at IS NULL', [ctx.userId, inputHash])
         if (existing) return { data: toAdvantageDto(existing), reused: true }
       }
 
+      const labels = Object.fromEntries(followUps.map((f) => [`answer_${f.n}`, `answer to question ${f.n}`]))
+      const pre = precheckAll(Object.fromEntries(followUps.map((f) => [`answer_${f.n}`, f.answer])), labels, FOLLOW_UP_ASK)
       const words = sourceText(five, followUps.map((f) => f.answer))
       await ctx.beginAi()
       ctx.progress('generating_advantage')
@@ -86,21 +92,24 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         ctx: ctx.ai,
         stage: 'unfair_advantage',
         tier: 'deep',
-        schema: Advantage,
+        schema: Advantage.extend({ inputCheck: InputCheck }),
         system: `${BASE_RULES}
 Write the person's unfair advantage: the combination of their Five U's that few other people have.
 - statement: one sentence starting "My unfair advantage is".
 - explanation: why this combination is rare and valuable, using only what they said.
 - grounding: 2-6 items; each claim must quote their exact words (verbatim, copied) and name the U it came from ("follow_up" for follow-up answers).
-Do not mention any degree, certificate, licence, employer or years of experience unless they wrote it.`,
-        prompt: `${fiveUsBlock(five)}\n\n### Follow-up answers\n${followUps.map((f) => `Q: ${f.question}\nA: ${f.answer}`).join('\n\n') || '(none)'}`,
+Do not mention any degree, certificate, licence, employer or years of experience unless they wrote it.
+${followUps.length ? inputCheckRules(Object.keys(labels)) + '\nCheck ONLY the follow-up answers (answer_N is the answer to question N); the Five U\'s were already checked.' : 'inputCheck: always { "clear": true, "unclear": [] }.'}`,
+        prompt: `${fiveUsBlock(five)}\n\n### Follow-up answers\n${followUps.map((f) => `Question ${f.n}: ${f.question}\nanswer_${f.n}: ${f.answer}`).join('\n\n') || '(none)'}`,
         check: (d) => {
+          if (!d.inputCheck.clear) return null
           const invented = inventedQualifications(`${d.statement}\n${d.explanation}\n${d.grounding.map((g) => g.claim).join('\n')}`, words)
           if (invented) return invented
           if (keepRealQuotes(d.grounding, words).length < 2) return 'grounding quotes must be copied word-for-word from the user text (at least 2)'
           return null
         },
       })
+      enforce(r.data.inputCheck, labels, FOLLOW_UP_ASK, pre)
       const grounding = keepRealQuotes(r.data.grounding, words)
 
       const saved = await deps.db.connect().then(async (c) => {
@@ -111,7 +120,7 @@ Do not mention any degree, certificate, licence, employer or years of experience
             c,
             `INSERT INTO unfair_advantages (user_id, five_us_response_id, follow_up_answers, statement, explanation, grounding, input_hash, model, prompt_version, ai_usage_log_id)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-            [ctx.userId, five.id, JSON.stringify(followUps), r.data.statement, r.data.explanation, JSON.stringify(grounding), inputHash, r.model, PROMPT_VERSION, r.usageLogId],
+            [ctx.userId, five.id, JSON.stringify(stored), r.data.statement, r.data.explanation, JSON.stringify(grounding), inputHash, r.model, PROMPT_VERSION, r.usageLogId],
           )
           await c.query('COMMIT')
           return row!

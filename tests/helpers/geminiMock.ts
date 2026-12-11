@@ -24,6 +24,13 @@ function sections(prompt: string): Record<string, string> {
 const firstWords = (s: string, n = 3) => s.split(/\s+/).slice(0, n).join(' ')
 const sourcesIn = (prompt: string) => [...prompt.matchAll(/\[\d+\] (https:\/\/\S+)/g)].map((m) => m[1])
 
+/** Text containing this marker passes the quick pre-check but the (mock) model judges it unclear. */
+export const MODEL_UNCLEAR = 'blorptune'
+const unclearIn = (pairs: [string, string | undefined][]) => {
+  const unclear = pairs.filter(([, v]) => v?.includes(MODEL_UNCLEAR)).map(([field]) => ({ field, reason: 'Not understandable.' }))
+  return { clear: unclear.length === 0, unclear }
+}
+
 export function outputFor(stage: string, system: string, prompt: string): unknown {
   const sec = sections(prompt)
   const quote = (k: string) => firstWords(sec[k] ?? prompt.split('\n').find((l) => l.trim().length > 10) ?? 'I help people')
@@ -34,6 +41,7 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
         themes: U.map((u) => ({ u, summary: `A clear theme in ${u}.`, quotes: [quote(u)] })),
         strengths: ['Listening', 'Teaching', 'Resilience'],
         followUpQuestions: Array.from({ length: 5 }, (_, i) => `Follow-up question number ${i + 1} about your story?`),
+        inputCheck: unclearIn(U.map((u) => [u, sec[u]])),
       }
     case 'unfair_advantage': {
       const words = prompt.match(/### love — [^\n]*\n([^\n]+)/)?.[1] ?? ''
@@ -45,6 +53,7 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
           { claim: 'Loves this work', source: 'love', quote: firstWords(words) },
           { claim: 'People ask for help', source: 'help', quote: firstWords(help) },
         ],
+        inputCheck: unclearIn([...prompt.matchAll(/^(answer_\d+): (.*)$/gm)].map((m) => [m[1], m[2]])),
       }
     }
     case 'job_roles':
@@ -94,7 +103,10 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
       }
     }
     case 'validator_advisor':
-      return { reply: 'Who exactly pays for this, and what do they use today instead? Talk to five of them this week before you spend money.' }
+      return {
+        reply: 'Who exactly pays for this, and what do they use today instead? Talk to five of them this week before you spend money.',
+        inputCheck: system.includes('Check the idea title') ? unclearIn([['description', prompt]]) : { clear: true, unclear: [] },
+      }
     case 'validator_report': {
       const keys = [...(system + prompt).matchAll(/(\w+)=[^;(]+\((\d+)\)/g)].map((m) => ({ key: m[1], weight: Number(m[2]) }))
       return {

@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { BASE_RULES, fiveUsBlock, type FiveUs } from '../ai/prompts.js'
 import { keepRealQuotes } from '../ai/guards.js'
+import { enforce, InputCheck, inputCheckRules, precheckAll } from '../ai/inputCheck.js'
 import type { Deps } from '../deps.js'
 import { one, type Queryable } from '../db/client.js'
 import { AppError } from '../lib/errors.js'
@@ -28,6 +29,10 @@ export const FiveUsAnalysis = z.object({
   followUpQuestions: z.array(z.string().min(10).max(300)).length(5),
 })
 export type FiveUsAnalysisT = z.infer<typeof FiveUsAnalysis>
+const FiveUsModel = FiveUsAnalysis.extend({ inputCheck: InputCheck })
+
+export const FIVE_U_FIELDS = { love: '“Love” answer', help: '“Help” answer', learned: '“Learned” answer', survived: '“Survived” answer', walked: '“Walked” answer' }
+const FIVE_U_ASK = 'Please use a few real words about you, for example “teaching kids to read” or “fixing bikes for neighbours”.'
 
 export type FiveUsRow = FiveUs & {
   id: string
@@ -61,10 +66,11 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
     const body = parse(Body, req.body)
     return runStage(deps, req, reply, async (ctx) => {
       const input: FiveUs = { love: norm(body.love), help: norm(body.help), learned: norm(body.learned), survived: norm(body.survived), walked: norm(body.walked) }
+      const pre = precheckAll(input, FIVE_U_FIELDS, FIVE_U_ASK) // all-gibberish answers never reach the AI or the database
       const inputHash = hashInput(input)
 
       let row = await one<FiveUsRow>(deps.db, 'SELECT * FROM five_us_responses WHERE user_id = $1 AND input_hash = $2', [ctx.userId, inputHash])
-      if (row?.analysis && !body.regenerate) return { data: toFiveUsDto(row), reused: true }
+      if (row?.analysis && !body.regenerate && !pre.length) return { data: toFiveUsDto(row), reused: true }
 
       if (!row) {
         row = await one<FiveUsRow>(
@@ -83,16 +89,25 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         ctx: ctx.ai,
         stage: 'five_us_analysis',
         tier: 'fast',
-        schema: FiveUsAnalysis,
+        schema: FiveUsModel,
         system: `${BASE_RULES}
 Read the person's Five U's. For each U write a one-sentence summary and copy up to 3 short exact quotes from THEIR words (verbatim).
-List 3-8 strengths that are directly supported by their words. Then write exactly 5 follow-up questions that would uncover their unfair advantage (specific, open, one idea each).`,
+List 3-8 strengths that are directly supported by their words. Then write exactly 5 follow-up questions that would uncover their unfair advantage (specific, open, one idea each).
+${inputCheckRules(Object.keys(FIVE_U_FIELDS))}`,
         prompt: fiveUsBlock(input),
-        check: (d) => (new Set(d.themes.map((t) => t.u)).size === 5 ? null : 'themes must cover each of the five U keys exactly once'),
+        check: (d) => (!d.inputCheck.clear || new Set(d.themes.map((t) => t.u)).size === 5 ? null : 'themes must cover each of the five U keys exactly once'),
       })
+      try {
+        enforce(r.data.inputCheck, FIVE_U_FIELDS, FIVE_U_ASK, pre)
+      } catch (e) {
+        // answers the AI could not understand are not kept (only a never-analysed draft is removed)
+        await deps.db.query('DELETE FROM five_us_responses WHERE id = $1 AND user_id = $2 AND analysis IS NULL', [row!.id, ctx.userId])
+        throw e
+      }
+      const { inputCheck: _check, ...result } = r.data
       const analysis: FiveUsAnalysisT = {
-        ...r.data,
-        themes: r.data.themes.map((t) => ({ ...t, quotes: keepRealQuotes(t.quotes.map((quote) => ({ quote })), input[t.u]).map((x) => x.quote) })),
+        ...result,
+        themes: result.themes.map((t) => ({ ...t, quotes: keepRealQuotes(t.quotes.map((quote) => ({ quote })), input[t.u]).map((x) => x.quote) })),
       }
       const saved = await one<FiveUsRow>(
         deps.db,
