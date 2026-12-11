@@ -28,6 +28,20 @@ const JobPortfolio = z.object({
   skillsToBuild: z.array(s(160)).max(8),
   thirtyDayPlan: z.array(s(240)).min(3).max(8),
 })
+const PRIVATE = /\b(money stress|stress at home|financial (stress|struggle|hardship|problem)s?|debt|poverty|mental health|divorce|abuse|immigration status)\b/i
+const VAGUE = /^(engineering|learning skills?|hard[- ]?working|passionate|team player|quick learner|real world problems?)$/i
+
+/** Resume-quality problems in a job portfolio (soft: asks for one rewrite, never blocks). */
+export function weakPortfolio(d: { summary: string; advantagePoints: string[]; atsKeywords: string[] }): string | null {
+  const priv = `${d.summary}\n${d.advantagePoints.join('\n')}`.match(PRIVATE)
+  if (priv) return `do not put private hardships like "${priv[0]}" in a resume; mention lived experience once, positively, without details`
+  if (/^\s*I\b/.test(d.summary)) return 'write the summary in resume voice: no "I", start with the role or a strength'
+  const vague = d.atsKeywords.filter((k) => VAGUE.test(k.trim()))
+  if (vague.length) return `replace vague keywords (${vague.join(', ')}) with specific skills recruiters search for in this role`
+  if (d.atsKeywords.length < 6) return 'give 8-12 specific ATS keywords for this role'
+  return null
+}
+
 const BusinessPortfolio = z.object({
   headline: s(160),
   oneLiner: s(240),
@@ -100,10 +114,20 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
               stage: 'portfolio_job',
               schema: JobPortfolio,
               system: `${BASE_RULES}
-Write a starter portfolio for this job. headline/summary/advantagePoints describe the person using only their own words.
-projects: 1-3 small projects they can build in under 30 days to PROVE they can do this job (these are plans, not past work).
-atsKeywords: keywords from the target role they can honestly back up. skillsToBuild: real gaps (qualifications they lack may be named here only).`,
+Write an ATS-friendly starter portfolio (a resume a recruiter for THIS role would want to read). Everything is aimed at the target role; the unfair advantage is the reason this person fits it.
+- headline: "<Role> | <2-3 core skills from their words> | <who they help>", e.g. "Technical Tutor | Java & Python | Helping first-generation engineering students".
+- summary: 3 sentences, 50-90 words, professional resume voice (no "I"; start with the role or a strength):
+  1. The role and their core skills, in their own words.
+  2. Who they help and the result they bring: their unfair advantage turned into value for an employer.
+  3. One short phrase of lived experience as a strength (e.g. "a first-generation graduate who knows the pressure these students face").
+  Never list hardships or private details (money or family stress, debt, health, immigration, moving homes). Mention the lived experience once, positively, without the painful details.
+- advantagePoints: 3-5 resume bullets, each starting with an action verb, each tying a skill or experience they described to what this role needs.
+- atsKeywords: 8-12 specific keywords recruiters search for in this role (languages, tools, methods, duties) that they can honestly back up from their words. Use the standard spelling (e.g. "Java", "Python", "Debugging", "Code Review", "Student Mentoring"). Never vague words like "Engineering", "Learning Skills", "Hard-working", "Passionate".
+- projects: 1-3 small projects for this role they can finish in under 30 days to PROVE they can do it (plans, not past work), aimed at the people in their unfair advantage.
+- skillsToBuild: real gaps for this role (qualifications they lack may be named here only).
+- Write proper capitals for names of places and languages.`,
               check: (d) => inventedQualifications([d.headline, d.summary, ...d.advantagePoints].join('\n'), words),
+              softCheck: (d) => weakPortfolio(d),
             })
           : await deps.gemini.generateJson({
               ...common,

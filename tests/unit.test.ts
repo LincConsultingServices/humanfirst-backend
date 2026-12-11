@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { weakAdvantage } from '../src/modules/advantage.js'
+import { weakPortfolio } from '../src/modules/portfolio.js'
 import { inventedQualifications, keepRealQuotes, splitEvidence } from '../src/ai/guards.js'
 import { AiLimits } from '../src/ai/limits.js'
 import { loadConfig } from '../src/config.js'
@@ -122,5 +123,18 @@ describe('weakAdvantage', () => {
   it('needs the people and the reason', () => {
     expect(weakAdvantage('My unfair advantage is building small apps and clear videos for local shop owners who need help getting online, which few people around me can do.', EXPL)).toMatch(/because/)
     expect(weakAdvantage('My unfair advantage is teaching.', EXPL)).toMatch(/20-45 words/)
+  })
+})
+
+describe('weakPortfolio', () => {
+  const KW = ['Java', 'Python', 'Debugging', 'Code Review', 'Student Mentoring', 'Technical Tutoring', 'Problem Solving', 'Curriculum Design']
+  const good = { summary: 'Technical Tutor skilled in Java and Python who helps first-generation engineering students clear coding doubts calmly.', advantagePoints: ['Explained Java concepts to peers'], atsKeywords: KW }
+  it('accepts a resume-style portfolio', () => expect(weakPortfolio(good)).toBeNull())
+  it('keeps private hardships out of the resume', () => {
+    expect(weakPortfolio({ ...good, summary: 'Tutor who survived money stress at home and moving state to state.' })).toMatch(/private hardships/)
+  })
+  it('wants resume voice and specific keywords', () => {
+    expect(weakPortfolio({ ...good, summary: 'I bring a calm approach to tutoring.' })).toMatch(/resume voice/)
+    expect(weakPortfolio({ ...good, atsKeywords: [...KW, 'Engineering', 'Learning Skills'] })).toMatch(/vague keywords \(Engineering, Learning Skills\)/)
   })
 })

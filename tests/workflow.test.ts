@@ -89,8 +89,8 @@ describe('full workflow', () => {
     expect(usage.json().data.limits.dailyRequests.used).toBeGreaterThan(0)
     expect(usage.json().data.limits.dailyTokens.used).toBeGreaterThan(0)
 
-    const logs = await t.db.query("SELECT count(*)::int n, sum(total_tokens)::int tok FROM ai_usage_logs WHERE outcome = 'ok'")
-    expect(logs.rows[0].n).toBe(t.gemini.calls.length)
+    const logs = await t.db.query("SELECT count(*)::int n, sum(attempts)::int attempts, sum(total_tokens)::int tok FROM ai_usage_logs WHERE outcome = 'ok'")
+    expect(logs.rows[0].attempts).toBe(t.gemini.calls.length) // every Gemini call is logged; a rewrite is an extra attempt on the same row
     expect(logs.rows[0].tok).toBe(220 * t.gemini.calls.length)
     expect(t.gemini.calls.every((x) => x.apiKeyPresent)).toBe(true)
   })
