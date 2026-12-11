@@ -47,8 +47,10 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
       const words = prompt.match(/### love — [^\n]*\n([^\n]+)/)?.[1] ?? ''
       const help = prompt.match(/### help — [^\n]*\n([^\n]+)/)?.[1] ?? ''
       return {
-        statement: 'My unfair advantage is combining what I love with how I help people.',
-        explanation: 'This combination of lived experience and helping others is rare in my community.',
+        statement: prompt.includes('MOCK_GENERIC')
+          ? 'My unfair advantage is combining what I love with how I help people.'
+          : 'My unfair advantage is helping kids in my neighbourhood learn to read for after-school families, because I teach reading and I grew up learning English from scratch.',
+        explanation: 'Families with kids who struggle to read need patient help close to home. You teach reading and you know what it is like to learn a language from scratch. This could point to tutoring or a small reading circle.',
         grounding: [
           { claim: 'Loves this work', source: 'love', quote: firstWords(words) },
           { claim: 'People ask for help', source: 'help', quote: firstWords(help) },

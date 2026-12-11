@@ -17,6 +17,21 @@ const Body = z.object({
   regenerate: Regenerate,
 })
 
+const GENERIC = /\b(combin(e|es|ing)\b|versatile|unique perspective|distinct perspective|lived path|passionate|leverag|synerg|dynamic|grounded by)/i
+
+/** Why a statement is not yet a meaningful advantage (a list of skills, generic words, wrong length), or null. */
+export function weakAdvantage(statement: string, explanation: string): string | null {
+  const st = statement.trim()
+  if (!/^my unfair advantage is\b/i.test(st)) return 'statement must start with "My unfair advantage is"'
+  const words = st.split(/\s+/).length
+  if (words < 15 || words > 55) return `statement must be one sentence of 20-45 words (it has ${words})`
+  const generic = `${st}\n${explanation}`.match(GENERIC)
+  if (generic) return `do not use generic wording such as "${generic[0]}": say what they do, for whom, and why them`
+  if (!/\b(for|to)\b/i.test(st)) return 'statement must name the specific people they help (use "for …")'
+  if (!/\bbecause\b/i.test(st)) return 'statement must say why them, starting with "because"'
+  return null
+}
+
 const FOLLOW_UP_ASK = 'Please answer in a few real words about yourself, or leave a question blank to skip it.'
 
 const Advantage = z.object({
@@ -94,9 +109,27 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         tier: 'deep',
         schema: Advantage.extend({ inputCheck: InputCheck }),
         system: `${BASE_RULES}
-Write the person's unfair advantage: the combination of their Five U's that few other people have.
-- statement: one sentence starting "My unfair advantage is".
-- explanation: why this combination is rare and valuable, using only what they said.
+Write the person's unfair advantage. It is NOT a list of their skills. It is the specific problem they can solve, for specific people, that few others could solve as well, because of the rare mix of what they love, can do, have learned, have survived and where they come from.
+
+statement: ONE sentence, 20-45 words, starting "My unfair advantage is". It must answer three things:
+  1. WHAT I can do for people (a concrete outcome, an action verb: "turning…", "helping…", "building…"),
+  2. FOR WHOM (a group of people you could actually find and talk to, such as "first-generation college students", "small clinics", "immigrant-owned shops"; never a feeling like "people who feel stuck"). Draw it from who they help, what they survived and the communities they walked through; people who share their Survived/Walked story are often the best fit,
+  3. BECAUSE (the 2-3 strongest threads from their Five U's that make them believable, ideally one from Survived or Walked, which others cannot copy).
+  Shape: "My unfair advantage is [doing X] for [people with problem Y], because I [rare mix: skill + lived experience]."
+  Pick the 2-3 threads that fit together best, and always include their strongest hard skill from Learned or Love (the thing they can build or make), because the rare PAIR of skills is usually the core of the advantage. Leave out the rest. Do NOT string all five U's together.
+
+explanation: 3 short sentences, 50-110 words, speaking to them as "you":
+  - who needs this and what they struggle with,
+  - why YOU in particular (connect the skill to the lived experience; name the U's in plain words),
+  - where it is valuable (the kinds of roles or small businesses it points to), as a possibility, not a promise.
+
+Example of the shape (a DIFFERENT person; never copy its words or facts):
+  Five U's: loves cooking; neighbours ask her to fill forms; self-taught bookkeeping; family shop nearly closed; grew up between Lagos and Houston.
+  Good: "My unfair advantage is helping immigrant-owned food businesses keep their books and paperwork straight, because I do bookkeeping, I know their kitchens, and I watched my own family's shop nearly close."
+  Bad: "My unfair advantage is combining cooking, bookkeeping and form-filling with the resilience of an immigrant."
+
+Banned (they make it generic): "combining X with Y", lists of three or more skills joined by "and"/commas, and the words: versatile, unique perspective, lived path, distinct perspective, passionate, leverage, synergy, dynamic, journey, grounded by.
+Use their own words for the facts; you may name the group of people they can help when it follows clearly from what they said.
 - grounding: 2-6 items; each claim must quote their exact words (verbatim, copied) and name the U it came from ("follow_up" for follow-up answers).
 Do not mention any degree, certificate, licence, employer or years of experience unless they wrote it.
 ${followUps.length ? inputCheckRules(Object.keys(labels)) + '\nCheck ONLY the follow-up answers (answer_N is the answer to question N); the Five U\'s were already checked.' : 'inputCheck: always { "clear": true, "unclear": [] }.'}`,
@@ -108,6 +141,7 @@ ${followUps.length ? inputCheckRules(Object.keys(labels)) + '\nCheck ONLY the fo
           if (keepRealQuotes(d.grounding, words).length < 2) return 'grounding quotes must be copied word-for-word from the user text (at least 2)'
           return null
         },
+        softCheck: (d) => (d.inputCheck.clear ? weakAdvantage(d.statement, d.explanation) : null),
       })
       enforce(r.data.inputCheck, labels, FOLLOW_UP_ASK, pre)
       const grounding = keepRealQuotes(r.data.grounding, words)

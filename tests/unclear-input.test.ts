@@ -102,3 +102,22 @@ describe('unclear input is never turned into confident output', () => {
     expect(list.json().data).toEqual([])
   })
 })
+
+describe('meaningful unfair advantage', () => {
+  it('asks the AI for one rewrite when the statement is a generic skills list, then keeps the rewrite', async () => {
+    const c = client(t, 'u_generic')
+    await c.post('/api/v1/five-us/analyze', FIVE_US)
+    t.gemini.reset()
+    const res = await c.post('/api/v1/advantage/generate', { followUpAnswers: ['MOCK_GENERIC please'] })
+    expect(res.statusCode).toBe(201) // a style problem never blocks the person
+    expect(t.gemini.calls.filter((x) => x.stage === 'unfair_advantage')).toHaveLength(2) // first try + one rewrite
+  })
+  it('accepts a good statement on the first try', async () => {
+    const c = client(t, 'u_good')
+    await c.post('/api/v1/five-us/analyze', FIVE_US)
+    t.gemini.reset()
+    const res = await c.post('/api/v1/advantage/generate', {})
+    expect(res.json().data.statement).toMatch(/^My unfair advantage is helping .* because /)
+    expect(t.gemini.calls.filter((x) => x.stage === 'unfair_advantage')).toHaveLength(1)
+  })
+})

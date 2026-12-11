@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { weakAdvantage } from '../src/modules/advantage.js'
 import { inventedQualifications, keepRealQuotes, splitEvidence } from '../src/ai/guards.js'
 import { AiLimits } from '../src/ai/limits.js'
 import { loadConfig } from '../src/config.js'
@@ -107,5 +108,19 @@ describe('withoutSizeLimits', () => {
     const { withoutSizeLimits } = await import('../src/ai/gemini.js')
     const out = withoutSizeLimits({ type: 'object', properties: { a: { type: 'string', minLength: 2, maxLength: 9 }, b: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', maxLength: 4 } }, c: { enum: ['x'] } }, required: ['a'] })
     expect(out).toEqual({ type: 'object', properties: { a: { type: 'string' }, b: { type: 'array', items: { type: 'string' } }, c: { enum: ['x'] } }, required: ['a'] })
+  })
+})
+
+describe('weakAdvantage', () => {
+  const EXPL = 'Families need help. You know their language. This could point to tutoring.'
+  it('accepts a statement that says what, for whom and why', () => {
+    expect(weakAdvantage('My unfair advantage is turning confusing tech into short, clear videos for first-generation students and their families, because I code, I edit video, and I have lived their moves and money stress.', EXPL)).toBeNull()
+  })
+  it('rejects the old skills-list style', () => {
+    expect(weakAdvantage('My unfair advantage is combining fullstack programming in Python and Java with versatile video editing experience, grounded by the resilience of a first-generation graduate who helps others.', EXPL)).toMatch(/generic wording/)
+  })
+  it('needs the people and the reason', () => {
+    expect(weakAdvantage('My unfair advantage is building small apps and clear videos for local shop owners who need help getting online, which few people around me can do.', EXPL)).toMatch(/because/)
+    expect(weakAdvantage('My unfair advantage is teaching.', EXPL)).toMatch(/20-45 words/)
   })
 })

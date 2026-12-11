@@ -92,6 +92,8 @@ export class GeminiService {
     maxOutputTokens?: number
     thinking?: 'low' | 'medium' | 'high'
     check?: (data: z.infer<S>) => string | null
+    /** Quality rules: a problem triggers one rewrite, but the rewrite is accepted even if it still falls short. */
+    softCheck?: (data: z.infer<S>) => string | null
     /** Send the schema to Gemini without length/count limits (for very large schemas). Zod still enforces them. */
     looseSchema?: boolean
     /** Per-attempt timeout for unusually long answers; defaults to GEMINI_TIMEOUT_MS. */
@@ -121,7 +123,7 @@ export class GeminiService {
         try {
           const parsed = opts.schema.safeParse(parseJsonText(text))
           if (parsed.success) {
-            const domain = opts.check?.(parsed.data) ?? null
+            const domain = opts.check?.(parsed.data) ?? (attempt === 0 ? (opts.softCheck?.(parsed.data) ?? null) : null)
             if (!domain) return parsed.data
             problem = domain
           } else {
