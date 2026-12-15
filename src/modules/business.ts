@@ -19,7 +19,7 @@ const Body = z.object({
   advantageId: Uuid.optional(),
   location: Location,
   constraints: z
-    .object({ budget: z.string().trim().max(80).optional(), hoursPerWeek: z.number().int().min(1).max(80).optional(), notes: z.string().trim().max(400).optional() })
+    .object({ budget: z.string().trim().max(80).optional(), hoursPerWeek: z.number().int().min(1).max(80).optional(), notes: z.string().trim().max(1000).optional() })
     .default({}),
   regenerate: Regenerate,
 })
@@ -36,10 +36,27 @@ const Opps = z.object({
         whyFit: z.string().min(10).max(500),
         assumptions: z.array(z.string().min(3).max(300)).max(6),
         evidence: z.array(z.object({ claim: z.string().min(3).max(300), sourceUrl: z.string().max(2000) })).max(6),
+        keywords: z.array(z.string().min(2).max(40)).min(3).max(6),
+        firstStep: z.string().min(10).max(300),
       }),
     )
     .length(5), // the person picks their top 3 of 5
 })
+
+/** Words that show money changing hands: a price, a fee, spending, or a paid service. */
+export const PAY_SIGNAL = /[$₹€£]\s?\d|\b\d[\d,.]*\s?(dollars|rupees|usd|inr)\b|\b(price[sd]?|pricing|fees?|charges?|charging|cost[s]?|pays?|paid|paying|spend[s]?|spent|spending|rates?|per (hour|month|session|class)|subscriptions?|retainers?|tuition|revenue|sales|sold|earn(s|ed)?|income)\b/i
+
+/** Puts the evidence that shows people pay first, so "Why they'd pay" is real proof of paying. */
+export function payFirst<T extends { claim: string }>(ev: T[]): T[] {
+  return [...ev.filter((e) => PAY_SIGNAL.test(e.claim)), ...ev.filter((e) => !PAY_SIGNAL.test(e.claim))]
+}
+
+/** Soft: asks for one rewrite when an idea's evidence never shows anyone paying. */
+export function weakPayEvidence(opps: { title: string; evidence: { claim: string }[] }[]): string | null {
+  const weak = opps.filter((o) => o.evidence.length && !o.evidence.some((e) => PAY_SIGNAL.test(e.claim)))
+  if (!weak.length) return null
+  return `for ${weak.map((o) => `"${o.title}"`).join(', ')} the evidence does not show that people pay (prices, fees, spending or paid services). Use such a claim from the sources first, or move the claim to assumptions`
+}
 
 export type BusinessRow = {
   id: string
@@ -52,6 +69,8 @@ export type BusinessRow = {
   why_fit: string | null
   assumptions: string[]
   evidence: { claim: string; url: string; title: string }[]
+  keywords: string[] | null
+  first_step: string | null
   model: string
   created_at: Date
 }
@@ -68,6 +87,8 @@ export const toBusinessDto = (r: BusinessRow) => ({
   whyFit: r.why_fit,
   assumptions: r.assumptions,
   evidence: r.evidence,
+  keywords: r.keywords ?? [],
+  firstStep: r.first_step,
   evidenceNote: r.evidence.length ? 'Evidence items link to the web sources found during research.' : 'No web evidence was found; every point is an assumption to test.',
   advantageId: r.advantage_id,
   model: r.model,
@@ -113,6 +134,9 @@ Propose EXACTLY 5 different small business ideas this person is unusually well p
 - Make the 5 genuinely different: different problems, or different groups of people, or different ways to help (teaching, a service, a small product, a community, a tool). Never 5 versions of the same idea.
 - problem: one or two plain sentences about the people and their pain, not about the person.
 - evidence: ONLY claims supported by the research notes, each with sourceUrl copied EXACTLY from the numbered source list. If there is no source, it is not evidence.
+  Put FIRST the claim that best shows people PAY for this kind of help: prices, fees, what people spend, or paid services that already exist. A statistic about population, workforce or how common a problem is does not show anyone pays: it may follow, but never first.
+- keywords: 3-6 business keywords people would search for this offer (e.g. "cottage food pricing", "bookkeeping for home bakers").
+- firstStep: one concrete action they can do THIS WEEK with $0 to test the idea with real people (who, where, what to offer). Not a belief to check, an action.
 - assumptions: everything else you believe but cannot cite (customer demand, pricing, willingness to pay…).
 - risk: Low/Neutral/High for AI disruption and execution risk.
 - whyFit: tie it to their own words; never invent qualifications.`,
@@ -122,6 +146,7 @@ Propose EXACTLY 5 different small business ideas this person is unusually well p
           if (titles.size < d.opportunities.length) return 'the 5 ideas must have 5 different titles and solve different problems'
           return inventedQualifications(d.opportunities.map((o) => o.whyFit).join('\n'), words)
         },
+        softCheck: (d) => weakPayEvidence(d.opportunities),
       })
 
       const rows = await tx(deps.db, async (c) => {
@@ -130,9 +155,9 @@ Propose EXACTLY 5 different small business ideas this person is unusually well p
         for (const o of r.data.opportunities) {
           const { evidence, assumptions } = splitEvidence(o.evidence, o.assumptions, research.data.sources)
           const ins = await c.query<BusinessRow>(
-            `INSERT INTO business_opportunities (user_id, advantage_id, discovery_hash, title, problem, solution, audience, risk, why_fit, assumptions, evidence, model)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-            [ctx.userId, adv.id, discoveryHash, o.title, o.problem, o.solution, o.audience, o.risk, o.whyFit, JSON.stringify(assumptions), JSON.stringify(evidence), r.model],
+            `INSERT INTO business_opportunities (user_id, advantage_id, discovery_hash, title, problem, solution, audience, risk, why_fit, assumptions, evidence, keywords, first_step, model)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+            [ctx.userId, adv.id, discoveryHash, o.title, o.problem, o.solution, o.audience, o.risk, o.whyFit, JSON.stringify(assumptions), JSON.stringify(payFirst(evidence)), o.keywords, o.firstStep, r.model],
           )
           out.push(ins.rows[0])
         }

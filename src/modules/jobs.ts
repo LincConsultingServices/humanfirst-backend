@@ -32,9 +32,10 @@ const Roles = z.object({
         risk: z.enum(['Low', 'Neutral', 'High']),
         keywords: z.array(z.string().min(2).max(40)).max(5),
         firstStep: z.string().min(10).max(300),
+        employerTypes: z.array(z.string().min(3).max(80)).min(2).max(4),
       }))
-    .min(3)
-    .max(6),
+    .min(8)
+    .max(10), // the person picks their top 5
 })
 
 export type JobRow = {
@@ -52,6 +53,7 @@ export type JobRow = {
   ai_risk: 'Low' | 'Neutral' | 'High' | null
   keywords: string[] | null
   first_step: string | null
+  employer_types: string[] | null
   salary: unknown
   posted_at: Date | null
   fetched_at: Date | null
@@ -75,6 +77,8 @@ export const toJobDto = (r: JobRow) => ({
   risk: r.ai_risk,
   keywords: r.keywords ?? [],
   firstStep: r.first_step,
+  /** Kinds of employers for an AI-suggested role (never named companies). */
+  employerTypes: r.employer_types ?? [],
   salary: r.salary,
   postedAt: r.posted_at,
   fetchedAt: r.fetched_at,
@@ -119,12 +123,13 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         tier: 'fast',
         schema: Roles,
         system: `${BASE_RULES}
-Suggest 3-6 job titles this person could realistically pursue, based on their unfair advantage and Five U's, for the location given.
+Suggest EXACTLY 10 different job titles this person could realistically pursue, based on their unfair advantage and Five U's, for the location given.
 These are ROLE IDEAS, not vacancies: never name a hiring company, never include a URL, never say a role is open.
 whyFit: one or two sentences using only what they said. searchQuery: 2-5 plain words a job board search would use.
 risk: how exposed the role is to AI automation (Low = needs human trust, presence or judgment; High = mostly routine screen work).
 keywords: up to 5 resume keywords for the role that the person can back up from their own words.
-firstStep: one small portfolio project or action they can do this week, with no money, to show they can do this role.`,
+firstStep: one small portfolio project or action they can do this week, with no money, to show they can do this role.
+employerTypes: 2-4 KINDS of employers that hire for this role in or near the location (e.g. "credit unions in Austin", "community nonprofits"). Kinds only, never a company name.`,
         prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words:\n${words}\n\nLocation: ${where}\nKeywords they care about: ${keywords.join(', ') || '(none)'}`,
         check: (d) => {
           if (d.roles.some((x) => hasUrl(`${x.title} ${x.whyFit} ${x.searchQuery}`))) return 'do not include URLs'
@@ -161,9 +166,9 @@ firstStep: one small portfolio project or action they can do this week, with no 
         const out: JobRow[] = []
         for (const role of r.data.roles) {
           const ins = await c.query<JobRow>(
-            `INSERT INTO job_opportunities (user_id, advantage_id, discovery_hash, source_type, title, location, why_fit, ai_risk, keywords, first_step)
-             VALUES ($1,$2,$3,'ai_suggested_role',$4,$5,$6,$7,$8,$9) RETURNING *`,
-            [ctx.userId, adv.id, discoveryHash, role.title, where, role.whyFit, role.risk, role.keywords, role.firstStep],
+            `INSERT INTO job_opportunities (user_id, advantage_id, discovery_hash, source_type, title, location, why_fit, ai_risk, keywords, first_step, employer_types)
+             VALUES ($1,$2,$3,'ai_suggested_role',$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+            [ctx.userId, adv.id, discoveryHash, role.title, where, role.whyFit, role.risk, role.keywords, role.firstStep, role.employerTypes],
           )
           out.push(ins.rows[0])
         }

@@ -61,9 +61,16 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
     case 'job_roles':
       return {
         roles: [
-          { title: 'Community Program Coordinator', whyFit: 'You help people and organise them.', searchQuery: 'program coordinator', risk: 'Low', keywords: ['program coordination', 'community outreach'], firstStep: 'Plan one free reading hour at the library and write up how it went.' },
-          { title: 'Customer Success Associate', whyFit: 'People come to you for help.', searchQuery: 'customer success', risk: 'Neutral', keywords: ['customer support'], firstStep: 'Write a one-page guide that answers the questions neighbours ask you most.' },
-          { title: 'Peer Mentor', whyFit: 'Your story helps others.', searchQuery: 'peer mentor', risk: 'Low', keywords: [], firstStep: 'Write down your own story as a short talk you could give to new arrivals.' },
+          { title: 'Community Program Coordinator', whyFit: 'You help people and organise them.', searchQuery: 'program coordinator', risk: 'Low', keywords: ['program coordination', 'community outreach'], firstStep: 'Plan one free reading hour at the library and write up how it went.', employerTypes: ['community nonprofits', 'public libraries'] },
+          { title: 'Customer Success Associate', whyFit: 'People come to you for help.', searchQuery: 'customer success', risk: 'Neutral', keywords: ['customer support'], firstStep: 'Write a one-page guide that answers the questions neighbours ask you most.', employerTypes: ['community nonprofits', 'public libraries'] },
+          { title: 'Peer Mentor', whyFit: 'Your story helps others.', searchQuery: 'peer mentor', risk: 'Low', keywords: [], firstStep: 'Write down your own story as a short talk you could give to new arrivals.', employerTypes: ['community nonprofits', 'public libraries'] },
+          { title: 'Role 4', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 4', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 5', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 5', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 6', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 6', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 7', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 7', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 8', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 8', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 9', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 9', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 10', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 10', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
         ],
       }
     case 'business_ideas':
@@ -71,13 +78,13 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
         opportunities: [
           {
             title: 'Neighbourhood tutoring circle', problem: 'Parents nearby cannot find affordable help.', solution: 'Small group sessions run from a library.', audience: 'Local parents', risk: 'Low',
-            whyFit: 'You love teaching.', assumptions: ['Parents will pay a small fee'],
-            evidence: [...(src[0] ? [{ claim: 'Demand exists locally', sourceUrl: src[0] }] : []), { claim: 'Made-up statistic', sourceUrl: 'https://not-a-real-source.example/fake' }],
+            whyFit: 'You love teaching.', assumptions: ['Parents will pay a small fee'], keywords: ['tutoring', 'homework help', 'reading'], firstStep: 'Ask 5 parents at the library if they would try a free group session.',
+            evidence: [...(src[0] ? [{ claim: 'Local tutors charge $30 per hour', sourceUrl: src[0] }] : []), { claim: 'Made-up statistic', sourceUrl: 'https://not-a-real-source.example/fake' }],
           },
-          { title: 'Resume clinic', problem: 'Job seekers struggle with resumes.', solution: 'Weekly drop-in clinic.', audience: 'Job seekers', risk: 'Neutral', whyFit: 'People ask you for help.', assumptions: [], evidence: [] },
-          { title: 'Form-filling help desk', problem: 'Newcomers get stuck on official forms.', solution: 'Saturday help desk at the library.', audience: 'New arrivals', risk: 'Low', whyFit: 'Neighbours ask you to fill forms.', assumptions: [], evidence: [] },
-          { title: 'Family shop bookkeeping', problem: 'Small family shops lose track of money.', solution: 'Monthly bookkeeping visits.', audience: 'Family-run shops', risk: 'Neutral', whyFit: 'You taught yourself bookkeeping for your family shop.', assumptions: [], evidence: [] },
-          { title: 'English for new arrivals', problem: 'Teenagers who just moved struggle with English at school.', solution: 'After-school English and reading group.', audience: 'Newly arrived teens', risk: 'Low', whyFit: 'You learned English from scratch at fifteen.', assumptions: [], evidence: [] },
+          { title: 'Resume clinic', problem: 'Job seekers struggle with resumes.', solution: 'Weekly drop-in clinic.', audience: 'Job seekers', risk: 'Neutral', whyFit: 'People ask you for help.', assumptions: [], evidence: [], keywords: ['local help', 'small business', 'community'], firstStep: 'Offer a free first session to 3 people this Saturday.' },
+          { title: 'Form-filling help desk', problem: 'Newcomers get stuck on official forms.', solution: 'Saturday help desk at the library.', audience: 'New arrivals', risk: 'Low', whyFit: 'Neighbours ask you to fill forms.', assumptions: [], evidence: [], keywords: ['local help', 'small business', 'community'], firstStep: 'Offer a free first session to 3 people this Saturday.' },
+          { title: 'Family shop bookkeeping', problem: 'Small family shops lose track of money.', solution: 'Monthly bookkeeping visits.', audience: 'Family-run shops', risk: 'Neutral', whyFit: 'You taught yourself bookkeeping for your family shop.', assumptions: [], evidence: [], keywords: ['local help', 'small business', 'community'], firstStep: 'Offer a free first session to 3 people this Saturday.' },
+          { title: 'English for new arrivals', problem: 'Teenagers who just moved struggle with English at school.', solution: 'After-school English and reading group.', audience: 'Newly arrived teens', risk: 'Low', whyFit: 'You learned English from scratch at fifteen.', assumptions: [], evidence: [], keywords: ['local help', 'small business', 'community'], firstStep: 'Offer a free first session to 3 people this Saturday.' },
         ],
       }
     case 'portfolio_job':

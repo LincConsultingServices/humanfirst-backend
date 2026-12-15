@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { weakAdvantage } from '../src/modules/advantage.js'
 import { weakPortfolio } from '../src/modules/portfolio.js'
+import { payFirst, weakPayEvidence } from '../src/modules/business.js'
 import { inventedQualifications, keepRealQuotes, splitEvidence } from '../src/ai/guards.js'
 import { AiLimits } from '../src/ai/limits.js'
 import { loadConfig } from '../src/config.js'
@@ -136,5 +137,17 @@ describe('weakPortfolio', () => {
   it('wants resume voice and specific keywords', () => {
     expect(weakPortfolio({ ...good, summary: 'I bring a calm approach to tutoring.' })).toMatch(/resume voice/)
     expect(weakPortfolio({ ...good, atsKeywords: [...KW, 'Engineering', 'Learning Skills'] })).toMatch(/vague keywords \(Engineering, Learning Skills\)/)
+  })
+})
+
+describe('pay evidence', () => {
+  it('puts the claim that shows people pay first', () => {
+    const ev = payFirst([{ claim: 'Immigrants are 14.5% of the food workforce' }, { claim: 'Bookkeepers in Austin charge $300 to $600 per month' }])
+    expect(ev[0].claim).toMatch(/charge/)
+  })
+  it('asks for a rewrite only when no evidence shows paying', () => {
+    expect(weakPayEvidence([{ title: 'A', evidence: [{ claim: 'Immigrants are 14.5% of the food workforce' }] }])).toMatch(/"A"/)
+    expect(weakPayEvidence([{ title: 'A', evidence: [{ claim: 'Classes cost ₹500 per session' }] }])).toBeNull()
+    expect(weakPayEvidence([{ title: 'A', evidence: [] }])).toBeNull()
   })
 })

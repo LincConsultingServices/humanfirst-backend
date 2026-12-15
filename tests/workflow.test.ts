@@ -30,7 +30,8 @@ describe('full workflow', () => {
     expect(jobs.statusCode).toBe(201)
     const jd = jobs.json().data
     expect(jd.verified).toHaveLength(0)
-    expect(jd.aiSuggested.length).toBeGreaterThanOrEqual(3)
+    expect(jd.aiSuggested.length).toBeGreaterThanOrEqual(8)
+    expect(jd.aiSuggested[0].employerTypes.length).toBeGreaterThanOrEqual(2)
     for (const j of jd.aiSuggested) {
       expect(j.sourceType).toBe('ai_suggested_role')
       expect(j.sourceUrl).toBeNull()
@@ -43,6 +44,9 @@ describe('full workflow', () => {
     expect(biz.statusCode).toBe(201)
     expect(biz.json().data.opportunities).toHaveLength(5) // always 5 to pick the top 3 from
     const first = biz.json().data.opportunities[0]
+    expect(first.firstStep).toMatch(/\w/)
+    expect(first.keywords.length).toBeGreaterThanOrEqual(3)
+    expect(first.evidence[0]?.claim ?? "").not.toBe("Made-up statistic")
     // evidence keeps only URLs returned by search grounding; the fabricated one became an assumption
     expect(first.evidence.map((e: { url: string }) => e.url)).toEqual(['https://example.org/source-1'])
     expect(first.assumptions).toContain('Made-up statistic')
