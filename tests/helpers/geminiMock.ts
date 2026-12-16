@@ -50,7 +50,7 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
         statement: prompt.includes('MOCK_GENERIC')
           ? 'My unfair advantage is combining what I love with how I help people.'
           : 'My unfair advantage is helping kids in my neighbourhood learn to read for after-school families, because I teach reading and I grew up learning English from scratch.',
-        explanation: 'Families with kids who struggle to read need patient help close to home. You teach reading and you know what it is like to learn a language from scratch. This could point to tutoring or a small reading circle.',
+        explanation: 'Families with kids who struggle to read need patient help close to home. You teach reading and you know what it is like to learn a language from scratch. Learning English yourself taught you where readers get stuck.',
         grounding: [
           { claim: 'Loves this work', source: 'love', quote: firstWords(words) },
           { claim: 'People ask for help', source: 'help', quote: firstWords(help) },

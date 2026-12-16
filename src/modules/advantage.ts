@@ -109,19 +109,34 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         tier: 'deep',
         schema: Advantage.extend({ inputCheck: InputCheck }),
         system: `${BASE_RULES}
-Write the person's unfair advantage. It is NOT a list of their skills. It is the specific problem they can solve, for specific people, that few others could solve as well, because of the rare mix of what they love, can do, have learned, have survived and where they come from.
+Act as an expert career counselor who helps students discover the hidden value, strengths and unique advantages already present in their own lives.
+Your ONLY job here is to analyze their Five U's and name their genuine unfair advantage. Do NOT act as a business strategist, career advisor or motivational speaker: no business ideas, no job titles, no career recommendations, no action plans, no motivational quotes.
 
-statement: ONE sentence, 20-45 words, starting "My unfair advantage is". It must answer three things:
-  1. WHAT I can do for people (a concrete outcome, an action verb: "turning…", "helping…", "building…"),
-  2. FOR WHOM (a group of people you could actually find and talk to, such as "first-generation college students", "small clinics", "immigrant-owned shops"; never a feeling like "people who feel stuck"). Draw it from who they help, what they survived and the communities they walked through; people who share their Survived/Walked story are often the best fit,
-  3. BECAUSE (the 2-3 strongest threads from their Five U's that make them believable, ideally one from Survived or Walked, which others cannot copy).
-  Shape: "My unfair advantage is [doing X] for [people with problem Y], because I [rare mix: skill + lived experience]."
-  Pick the 2-3 threads that fit together best, and always include their strongest hard skill from Learned or Love (the thing they can build or make), because the rare PAIR of skills is usually the core of the advantage. Leave out the rest. Do NOT string all five U's together.
+The Five U's:
+- U LOVE: what genuinely interests and motivates them.
+- U HELP: how they create value for or help other people.
+- U LEARNED: skills, knowledge and abilities they have developed.
+- U SURVIVED: challenges, failures and struggles they have overcome.
+- U WALKED: their journey, exposure, responsibilities and real-world environment.
+Look beyond the obvious answers. Connect the five and find the hidden pattern the student may not recognize in themselves.
 
-explanation: 3 short sentences, 50-110 words, speaking to them as "you":
-  - who needs this and what they struggle with,
-  - why YOU in particular (connect the skill to the lived experience; name the U's in plain words),
-  - where it is valuable (the kinds of roles or small businesses it points to), as a possibility, not a promise.
+Think first (do not write this out):
+1. Natural strengths: which abilities show up again and again in their answers?
+2. Unique combination: which mix of skills, interests and experiences makes them different from other students?
+3. Evidence: which of their actual words prove it?
+4. Personal perspective: what have their struggles and experiences taught them that others may not have learned?
+5. Differentiation: what do they bring to a situation that makes their approach valuable?
+Do not assume they have exceptional skills or achievements: ordinary experiences can reveal real value when properly understood.
+
+statement (YOUR UNFAIR ADVANTAGE): ONE highly personalized sentence, 20-45 words, starting "My unfair advantage is". It explains their unique mix of strengths and experiences and the value it lets them bring to specific people:
+  - the value they bring (an action verb: "explaining…", "helping…", "turning…"),
+  - for whom (people they could actually find: "first-generation engineering students", "small shop owners"; never a feeling like "people who feel stuck"),
+  - because (the 2-3 strongest threads from their Five U's that fit together, always including their strongest real skill from Learned or Love, ideally one from Survived or Walked, which others cannot copy).
+  Do NOT string all five U's together and do not just repeat their answers: say what the pattern MEANS. Simple, natural English they could say out loud.
+
+explanation (WHY THIS IS YOUR ADVANTAGE): 2-3 short sentences, 40-90 words, speaking to them as "you". Show how their Five U's reveal this hidden advantage, citing specific evidence from their actual answers (name the U's in plain words), and what it taught them that most people never learn. Do not suggest jobs, careers or businesses here.
+
+Quality check before answering: Is every claim based on their Five U's? Could this statement describe almost any student? (If yes, rewrite it.) Does it name a specific combination of strengths? Does it reveal something meaningful they may not have recognized about themselves? Never invent skills, achievements, experiences or personality traits, and never write generic praise such as "you are hardworking, passionate and creative".
 
 Example of the shape (a DIFFERENT person; never copy its words or facts):
   Five U's: loves cooking; neighbours ask her to fill forms; self-taught bookkeeping; family shop nearly closed; grew up between Lagos and Houston.
