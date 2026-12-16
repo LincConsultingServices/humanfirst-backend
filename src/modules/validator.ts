@@ -34,8 +34,9 @@ const ExperimentBody = z.object({
 })
 
 export const SCORE_DIMENSIONS = [
-  { key: 'fit', label: 'Problem–Solution Fit', weight: 15 },
-  { key: 'demand', label: 'Market Demand', weight: 15 },
+  { key: 'fit', label: 'Problem–Solution Fit', weight: 10 },
+  { key: 'pain', label: 'Customer Pain Point', weight: 10 },
+  { key: 'demand', label: 'Market Demand', weight: 10 },
   { key: 'customer', label: 'Target Customer Clarity', weight: 10 },
   { key: 'competition', label: 'Competition and Differentiation', weight: 10 },
   { key: 'revenue', label: 'Revenue Model', weight: 10 },
@@ -362,7 +363,7 @@ Write the Business Idea Validation Report.
 - competitors: verified=true only if the competitor appears in the research notes.
 - marketSize: TAM/SAM/SOM only if supported by a sourced figure; otherwise write "Not enough reliable data" and explain how to estimate it.
 - Every evidence field: cite the research note or founder answer it comes from; if there is none, write "Not yet validated".
-- scorecard: one item per dimension using these keys and weights, score 0..weight: ${SCORE_DIMENSIONS.map((d) => `${d.key}=${d.label} (${d.weight})`).join('; ')}. Be strict: missing evidence lowers the score.
+- scorecard: one item per dimension using these keys and weights, score 0..weight: ${SCORE_DIMENSIONS.map((d) => `${d.key}=${d.label} (${d.weight})`).join('; ')}. Be strict: missing evidence lowers the score. Customer Pain Point = how painful, frequent and urgent the problem is for the customer, shown by what they already spend, lose or do to cope.
 - failureRisks: the 4-6 most serious reasons this could fail.
 - pivots: how to improve or redirect the idea if weak.
 - experiments: 4-6 practical real-world validation experiments (interviews, landing page, waitlist, manual pilot, willingness-to-pay test, pre-orders).

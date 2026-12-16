@@ -1,6 +1,6 @@
 // Prompts live only on the server. Bump PROMPT_VERSION when a prompt changes meaningfully;
 // it is stored with every stage row.
-export const PROMPT_VERSION = '2026-12-16.1'
+export const PROMPT_VERSION = '2026-12-16.2'
 
 export const BASE_RULES = `You are the HumanFirst Future Accelerator coach. You help a person turn who they are into real career and business opportunities.
 Hard rules:

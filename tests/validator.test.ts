@@ -40,7 +40,7 @@ describe('business idea validator', () => {
     const a = r1.aiAssessment
     expect(a.type).toBe('ai_assessment')
     expect(a.disclaimer).toMatch(/not proof/i)
-    expect(a.scorecard.map((s: { key: string }) => s.key)).toEqual(['fit', 'demand', 'customer', 'competition', 'revenue', 'feasibility', 'acquisition', 'risk', 'readiness'])
+    expect(a.scorecard.map((s: { key: string }) => s.key)).toEqual(['fit', 'pain', 'demand', 'customer', 'competition', 'revenue', 'feasibility', 'acquisition', 'risk', 'readiness'])
     expect(a.total).toBe(a.scorecard.reduce((n: number, s: { score: number }) => n + s.score, 0))
     expect(a.maxTotal).toBe(100)
     expect(a.recommendation).toBe(recommend(a.total))
@@ -112,15 +112,17 @@ describe('business idea validator', () => {
 })
 
 describe('validator report helpers', () => {
-  it('normalises the scorecard to the 9 weighted dimensions and clamps scores', () => {
+  it('normalises the scorecard to the 10 dimensions (10 points each) and clamps scores', () => {
     const s = normaliseScorecard([
       { key: 'fit', label: 'x', score: 99, reason: 'r', evidence: '', missing: '', improvement: '' },
       { key: 'nope', label: 'Market Demand thing', score: -4, reason: 'r', evidence: '', missing: '', improvement: '' },
     ])
-    expect(s).toHaveLength(9)
-    expect(s[0].score).toBe(15)
-    expect(s[1].score).toBe(0)
-    expect(s[2].reason).toBe('Not assessed.')
+    expect(s).toHaveLength(10)
+    expect(s.reduce((n, d) => n + d.weight, 0)).toBe(100)
+    expect(s[0].score).toBe(10)
+    expect(s[1].key).toBe('pain')
+    expect(s[1].reason).toBe('Not assessed.')
+    expect(s[2].score).toBe(0)
   })
 
   it('recommends by total', () => {
