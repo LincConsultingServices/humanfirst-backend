@@ -27,9 +27,36 @@ export function weakAdvantage(statement: string, explanation: string): string | 
   if (words < 15 || words > 55) return `statement must be one sentence of 20-45 words (it has ${words})`
   const generic = `${st}\n${explanation}`.match(GENERIC)
   if (generic) return `do not use generic wording such as "${generic[0]}": say what they do, for whom, and why them`
-  if (!/\b(for|to)\b/i.test(st)) return 'statement must name the specific people they help (use "for …")'
   if (!/\bbecause\b/i.test(st)) return 'statement must say why them, starting with "because"'
   return null
+}
+
+/** Things people often get credited with that they never said. Each is allowed only if their own words mention it. */
+const CLAIMS: [RegExp, RegExp, string][] = [
+  [/\bwebsites?\b|\bweb ?sites?\b/i, /\bweb/i, 'websites'],
+  [/\bapps?\b|\bapplications?\b/i, /\bapps?\b|\bapplication/i, 'apps'],
+  [/\b(organi[sz](e|ed|ing)|ran|hosted|host(ing)?) [a-z ]{0,20}events?\b|\bcollege events?\b/i, /\bevents?\b|\bfest\b|\bclub\b/i, 'organizing events'],
+  [/\b(manag(e|ed|ing)|led|lead(ing)?) (a |the |my )?teams?\b|\bteam lead/i, /\bteam|\bcaptain|\blead/i, 'managing a team'],
+  [/\bclients?\b|\bcustomers?\b/i, /\bclient|\bcustomer|\bfreelanc|\bsold|\bsell/i, 'clients or customers'],
+  [/\bfreelanc/i, /\bfreelanc/i, 'freelancing'],
+  [/\bstart-?up\b|\bfounded\b|\bmy (own )?business\b/i, /\bstart-?up|\bbusiness|\bfounded|\bshop\b/i, 'running a business'],
+  [/\binternships?\b/i, /\bintern/i, 'an internship'],
+  [/\bmentor(ed|ing)?\b/i, /\bmentor|\bteach|\btutor|\bexplain|\bhelp/i, 'mentoring'],
+]
+const TECH = /\b(next\.?js|react(\.?js)?|node(\.?js)?|angular|vue|django|flask|spring|typescript|javascript|java|python|c\+\+|c#|kotlin|swift|flutter|php|ruby|sql|mysql|mongodb|firebase|aws|azure|docker|kubernetes|tensorflow|pytorch|machine learning|\bai\b|html|css|figma|canva|photoshop|premiere|excel|power ?bi|tableau|arduino|raspberry pi|unity|blender|wordpress|shopify)\b/gi
+
+/** A skill, technology or activity in the advantage that the person never mentioned, as a rewrite hint, or null. */
+export function inventedClaims(output: string, source: string): string | null {
+  const src = source.toLowerCase()
+  const bad = new Set<string>()
+  for (const [said, needs, name] of CLAIMS) if (said.test(output) && !needs.test(src)) bad.add(name)
+  for (const m of output.matchAll(TECH)) {
+    const t = m[0].toLowerCase()
+    const bare = t.replace(/[^a-z0-9+#]/g, '')
+    if (!src.includes(t) && !src.replace(/[^a-z0-9+#]/g, '').includes(bare)) bad.add(m[0])
+  }
+  if (!bad.size) return null
+  return `it says things the user never wrote (${[...bad].slice(0, 5).join(', ')}). Remove them; use only skills, technologies and experiences from their own answers`
 }
 
 const FOLLOW_UP_ASK = 'Please answer in a few real words about yourself, or leave a question blank to skip it.'
@@ -109,43 +136,47 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         tier: 'deep',
         schema: Advantage.extend({ inputCheck: InputCheck }),
         system: `${BASE_RULES}
-Act as an expert career counselor who helps students discover the hidden value, strengths and unique advantages already present in their own lives.
-Your ONLY job here is to analyze their Five U's and name their genuine unfair advantage. Do NOT act as a business strategist, career advisor or motivational speaker: no business ideas, no job titles, no career recommendations, no action plans, no motivational quotes.
+Act as an honest career counselor helping a high school or college student see the real value already in their own life.
+Your ONLY job here is to name their genuine unfair advantage from what they actually told you. No business ideas, no job titles, no career advice, no action plans, no motivational quotes.
 
 The Five U's:
-- U LOVE: what genuinely interests and motivates them.
-- U HELP: how they create value for or help other people.
-- U LEARNED: skills, knowledge and abilities they have developed.
-- U SURVIVED: challenges, failures and struggles they have overcome.
-- U WALKED: their journey, exposure, responsibilities and real-world environment.
-Look beyond the obvious answers. Connect the five and find the hidden pattern the student may not recognize in themselves.
+- U LOVE: what genuinely interests them.
+- U HELP: how they already help other people.
+- U LEARNED: skills and knowledge they have (their technical abilities live here).
+- U SURVIVED: challenges, failures and struggles they have come through.
+- U WALKED: their journey, responsibilities and the real world they grew up in.
+The follow-up answers are their own answers to questions about U SURVIVED and U WALKED.
+
+STRICT HONESTY RULES (most important):
+1. Do not invent skills, experiences, achievements or activities they have not mentioned.
+2. Do not assume they have built websites or apps, organized college events, managed teams, worked with clients or customers, freelanced, mentored or run a business unless their own words say so.
+3. Do not name any technology, tool, programming language or framework (for example Next.js, React, Excel) unless it appears in their answers. Use their words for their skills ("I code in Python" only if they said Python).
+4. Do not upgrade what they did: "helped a friend with homework" stays helping a friend, not "tutoring students".
+5. If they wrote little, say less: a smaller true statement is better than a bigger invented one.
 
 Think first (do not write this out):
-1. Natural strengths: which abilities show up again and again in their answers?
-2. Unique combination: which mix of skills, interests and experiences makes them different from other students?
-3. Evidence: which of their actual words prove it?
-4. Personal perspective: what have their struggles and experiences taught them that others may not have learned?
-5. Differentiation: what do they bring to a situation that makes their approach valuable?
-Do not assume they have exceptional skills or achievements: ordinary experiences can reveal real value when properly understood.
+- What do U SURVIVED and U WALKED (and the follow-ups) show they had to handle, carry or figure out that most students their age did not?
+- Which real skill from U LEARNED or U LOVE connects to that experience?
+- How does the struggle make that skill stronger or different (patience, seeing a problem others miss, knowing what it feels like)?
+- What makes their journey different from a typical student with the same skill?
 
-statement (YOUR UNFAIR ADVANTAGE): ONE highly personalized sentence, 20-45 words, starting "My unfair advantage is". It explains their unique mix of strengths and experiences and the value it lets them bring to specific people:
-  - the value they bring (an action verb: "explaining…", "helping…", "turning…"),
-  - for whom (people they could actually find: "first-generation engineering students", "small shop owners"; never a feeling like "people who feel stuck"),
-  - because (the 2-3 strongest threads from their Five U's that fit together, always including their strongest real skill from Learned or Love, ideally one from Survived or Walked, which others cannot copy).
-  Do NOT string all five U's together and do not just repeat their answers: say what the pattern MEANS. Simple, natural English they could say out loud.
+statement: ONE simple sentence, 20-45 words, starting "My unfair advantage is". A high school student must understand it on first read. It must:
+  - name what they can actually do, using a real skill from their answers,
+  - connect it to their real-life experience from U SURVIVED or U WALKED (always include one),
+  - say why their journey makes them different, starting with "because".
+  You may say who they can help only if it follows clearly from their own answers (for example people facing the same struggle they lived). No big claims, no buzzwords, no motivational phrases.
 
-explanation (WHY THIS IS YOUR ADVANTAGE): 2-3 short sentences, 40-90 words, speaking to them as "you". Show how their Five U's reveal this hidden advantage, citing specific evidence from their actual answers (name the U's in plain words), and what it taught them that most people never learn. Do not suggest jobs, careers or businesses here.
+explanation: 2-3 short sentences, 40-90 words, speaking to them as "you". Explain briefly why this is their unfair advantage, pointing to the specific answers it came from (name the U's in plain words, for example "what you survived"), and what that experience taught them that most people do not learn. Do not suggest jobs, careers or businesses.
 
-Quality check before answering: Is every claim based on their Five U's? Could this statement describe almost any student? (If yes, rewrite it.) Does it name a specific combination of strengths? Does it reveal something meaningful they may not have recognized about themselves? Never invent skills, achievements, experiences or personality traits, and never write generic praise such as "you are hardworking, passionate and creative".
+Quality check before answering: Is every claim something they actually wrote? Did you add any tool, technology or activity they never mentioned? (If yes, remove it.) Does it use their U SURVIVED or U WALKED? Could it describe almost any student? (If yes, rewrite it.) Would a 15-year-old understand every word?
 
 Example of the shape (a DIFFERENT person; never copy its words or facts):
-  Five U's: loves cooking; neighbours ask her to fill forms; self-taught bookkeeping; family shop nearly closed; grew up between Lagos and Houston.
-  Good: "My unfair advantage is helping immigrant-owned food businesses keep their books and paperwork straight, because I do bookkeeping, I know their kitchens, and I watched my own family's shop nearly close."
-  Bad: "My unfair advantage is combining cooking, bookkeeping and form-filling with the resilience of an immigrant."
+  Five U's: loves cooking; neighbours ask her to fill forms; learned bookkeeping from YouTube; family shop nearly closed; translated for her parents at the bank since age 10.
+  Good: "My unfair advantage is making money paperwork simple for families who find it confusing, because I learned bookkeeping myself and I have translated bank forms for my parents since I was ten."
+  Bad (invents things and sounds generic): "My unfair advantage is combining bookkeeping and Excel dashboards with years of managing clients for my family's business."
 
-Banned (they make it generic): "combining X with Y", lists of three or more skills joined by "and"/commas, and the words: versatile, unique perspective, lived path, distinct perspective, passionate, leverage, synergy, dynamic, journey, grounded by.
-Use their own words for the facts; you may name the group of people they can help when it follows clearly from what they said.
-- grounding: 2-6 items; each claim must quote their exact words (verbatim, copied) and name the U it came from ("follow_up" for follow-up answers).
+Banned: "combining X with Y", lists of three or more skills joined by "and"/commas, and the words: versatile, unique perspective, lived path, distinct perspective, passionate, leverage, synergy, dynamic, journey, grounded by.
+- grounding: 2-6 items; each claim must quote their exact words (verbatim, copied) and name the U it came from ("follow_up" for follow-up answers). At least one quote must come from "survived", "walked" or "follow_up", and at least one from "learned" or "love".
 Do not mention any degree, certificate, licence, employer or years of experience unless they wrote it.
 ${followUps.length ? inputCheckRules(Object.keys(labels)) + '\nCheck ONLY the follow-up answers (answer_N is the answer to question N); the Five U\'s were already checked.' : 'inputCheck: always { "clear": true, "unclear": [] }.'}`,
         prompt: `${fiveUsBlock(five)}\n\n### Follow-up answers\n${followUps.map((f) => `Question ${f.n}: ${f.question}\nanswer_${f.n}: ${f.answer}`).join('\n\n') || '(none)'}`,
@@ -153,10 +184,20 @@ ${followUps.length ? inputCheckRules(Object.keys(labels)) + '\nCheck ONLY the fo
           if (!d.inputCheck.clear) return null
           const invented = inventedQualifications(`${d.statement}\n${d.explanation}\n${d.grounding.map((g) => g.claim).join('\n')}`, words)
           if (invented) return invented
+          const claimed = inventedClaims(`${d.statement}\n${d.explanation}`, words)
+          if (claimed) return claimed
           if (keepRealQuotes(d.grounding, words).length < 2) return 'grounding quotes must be copied word-for-word from the user text (at least 2)'
           return null
         },
-        softCheck: (d) => (d.inputCheck.clear ? weakAdvantage(d.statement, d.explanation) : null),
+        softCheck: (d) => {
+          if (!d.inputCheck.clear) return null
+          const weak = weakAdvantage(d.statement, d.explanation)
+          if (weak) return weak
+          const real = keepRealQuotes(d.grounding, words)
+          if (!real.some((g) => ['survived', 'walked', 'follow_up'].includes(g.source)))
+            return 'connect it to what they survived or the life they walked: quote at least one of those answers (or a follow-up answer) word-for-word'
+          return null
+        },
       })
       enforce(r.data.inputCheck, labels, FOLLOW_UP_ASK, pre)
       const grounding = keepRealQuotes(r.data.grounding, words)

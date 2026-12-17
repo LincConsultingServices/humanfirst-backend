@@ -46,6 +46,7 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
     case 'unfair_advantage': {
       const words = prompt.match(/### love — [^\n]*\n([^\n]+)/)?.[1] ?? ''
       const help = prompt.match(/### help — [^\n]*\n([^\n]+)/)?.[1] ?? ''
+      const survived = prompt.match(/### survived — [^\n]*\n([^\n]+)/)?.[1] ?? ''
       return {
         statement: prompt.includes('MOCK_GENERIC')
           ? 'My unfair advantage is combining what I love with how I help people.'
@@ -54,6 +55,7 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
         grounding: [
           { claim: 'Loves this work', source: 'love', quote: firstWords(words) },
           { claim: 'People ask for help', source: 'help', quote: firstWords(help) },
+          ...(survived ? [{ claim: 'What they came through', source: 'survived' as const, quote: firstWords(survived) }] : []),
         ],
         inputCheck: unclearIn([...prompt.matchAll(/^(answer_\d+): (.*)$/gm)].map((m) => [m[1], m[2]])),
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { weakAdvantage } from '../src/modules/advantage.js'
+import { inventedClaims, weakAdvantage } from '../src/modules/advantage.js'
 import { weakPortfolio } from '../src/modules/portfolio.js'
 import { payFirst, weakPayEvidence } from '../src/modules/business.js'
 import { inventedQualifications, keepRealQuotes, splitEvidence } from '../src/ai/guards.js'
@@ -124,6 +124,20 @@ describe('weakAdvantage', () => {
   it('needs the people and the reason', () => {
     expect(weakAdvantage('My unfair advantage is building small apps and clear videos for local shop owners who need help getting online, which few people around me can do.', EXPL)).toMatch(/because/)
     expect(weakAdvantage('My unfair advantage is teaching.', EXPL)).toMatch(/20-45 words/)
+  })
+})
+
+describe('inventedClaims', () => {
+  const SRC = 'I explain physics to my friends. I learned Python in school. I moved countries at 14 and helped my parents with forms.'
+  it('allows what the person actually wrote', () => {
+    expect(inventedClaims('My unfair advantage is explaining physics simply because I learned Python and moved countries at 14.', SRC)).toBeNull()
+  })
+  it('rejects tools and activities they never mentioned', () => {
+    const r = inventedClaims('My unfair advantage is building Next.js websites for clients and organizing college events.', SRC)
+    expect(r).toMatch(/Next\.js/)
+    expect(r).toMatch(/websites/)
+    expect(r).toMatch(/clients/)
+    expect(r).toMatch(/events/)
   })
 })
 
