@@ -141,6 +141,19 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
         nextSteps: ['Book 5 interviews'],
       }
     }
+    case 'improve_combine':
+    case 'improve_zero_budget':
+      return { title: 'Weekend reading club for kids', oneLiner: 'A small reading club run from home.', problem: 'Kids fall behind in reading.', solution: 'I run a free weekend reading club because I teach reading.', audience: 'Parents nearby', keywords: ['reading', 'tutoring'], firstStep: 'Ask 5 parents this week.', risk: 'Low' }
+    case 'improve_skeptic':
+      return { criticisms: [1, 2, 3].map((n) => ({ challenge: `Criticism ${n}`, response: `Answer ${n}` })) }
+    case 'plan_options':
+      return { options: [1, 2, 3].map((n) => ({ problem: `Problem ${n}`, solution: `I would fix problem ${n} by teaching reading.` })) }
+    case 'business_plan':
+      return {
+        headline: 'Day-one reading support plan', problem: 'Students fall behind. Teachers lack time.', solution: 'I set up small reading groups.',
+        whyMe: 'I teach reading. I learned English from scratch.', days30: 'Meet the team.', days60: 'Run two groups.', days90: 'Share what worked.',
+        measures: ['Attendance', 'Reading level checks', 'Teacher feedback'], resumeTitle: 'Reading support plan', resumeBullets: ['Designed a plan', 'Planned groups', 'Outlined measures'],
+      }
     case 'report_summary':
       return { summary: 'You have a clear advantage and two paths worth testing.', nextSteps: ['Talk to 5 people', 'Run one experiment', 'Update your portfolio'] }
     default:

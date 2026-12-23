@@ -14,6 +14,7 @@ import { createMetrics } from './lib/metrics.js'
 import { createRedis, type AppRedis } from './lib/redis.js'
 import advantage from './modules/advantage.js'
 import business from './modules/business.js'
+import coach from './modules/coach.js'
 import fiveUs from './modules/fiveUs.js'
 import jobs from './modules/jobs.js'
 import opportunities from './modules/opportunities.js'
@@ -133,7 +134,7 @@ export async function buildApp(config: Config, overrides: BuildOverrides = {}): 
           const ip = req.user!.clientIp ?? (req.headers.authorization ? null : ipOf(req))
           if (ip) await rateLimit(deps, `ip:${ip}`, config.RATE_LIMIT_IP_PER_MIN)
         })
-        for (const mod of [fiveUs, advantage, jobs, business, opportunities, portfolio, validation, validator, reports, usageRoutes]) await mod(p, deps)
+        for (const mod of [fiveUs, advantage, jobs, business, opportunities, portfolio, coach, validation, validator, reports, usageRoutes]) await mod(p, deps)
       })
     },
     { prefix: '/api/v1' },
