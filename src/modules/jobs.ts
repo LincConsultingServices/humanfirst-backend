@@ -125,10 +125,10 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         system: `${BASE_RULES}
 Suggest EXACTLY 10 different job titles this person could realistically pursue, based on their unfair advantage and Five U's, for the location given.
 These are ROLE IDEAS, not vacancies: never name a hiring company, never include a URL, never say a role is open.
-whyFit: one or two sentences using only what they said. searchQuery: 2-5 plain words a job board search would use.
+whyFit: ONE sentence, 8-20 words, speaking to them as "you", naming one thing they said that fits this job. Use a different detail for different jobs where possible. searchQuery: 2-5 plain words a job board search would use.
 risk: how exposed the role is to AI automation (Low = needs human trust, presence or judgment; High = mostly routine screen work).
 keywords: up to 5 resume keywords for the role that the person can back up from their own words.
-firstStep: one small portfolio project or action they can do this week, with no money, to show they can do this role.
+firstStep: ONE sentence of at most 22 words, starting with a verb: one small portfolio project or action they can do this week, with no money, to show they can do this role.
 employerTypes: 2-4 KINDS of employers that hire for this role in or near the location (e.g. "credit unions in Austin", "community nonprofits"). Kinds only, never a company name.`,
         prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words:\n${words}\n\nLocation: ${where}\nKeywords they care about: ${keywords.join(', ') || '(none)'}`,
         check: (d) => {
@@ -158,7 +158,7 @@ employerTypes: 2-4 KINDS of employers that hire for this role in or near the loc
           notice = `Live job listings could not be fully loaded from ${deps.jobs.name} right now; role suggestions are shown.`
         } else if (!listings.length) notice = `No live listings were found on ${deps.jobs.name} for these roles in ${where}.`
       } else {
-        notice = 'No job-listings source is connected, so only AI-suggested roles are shown. These are not vacancies.'
+        notice = 'These are job ideas, not open vacancies.'
       }
 
       const rows = await tx(deps.db, async (c) => {

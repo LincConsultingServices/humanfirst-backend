@@ -136,14 +136,17 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
 Propose EXACTLY 5 different small business ideas this person is unusually well placed to start in their location. Each one solves a different real, everyday problem people would pay to fix.
 - Build every idea from their unfair advantage: the people it names, the problem it names, and the skills and lived experience behind it. Each "problem" must be one the advantage makes them especially able to solve.
 - Make the 5 genuinely different: different problems, or different groups of people, or different ways to help (teaching, a service, a small product, a community, a tool). Never 5 versions of the same idea.
-- problem: one or two plain sentences about the people and their pain, not about the person.
+- title: 2-6 everyday words that say what it is.
+- problem: ONE sentence, 8-18 words, about the people and what goes wrong for them, not about the person.
+- solution: ONE sentence, 8-20 words, starting with "I": what I do or make for them (they will read it aloud in their pitch).
+- audience: who would pay, in 3-12 words.
 - evidence: at most 2 claims per idea, ONLY claims supported by the research notes and about THIS kind of help (never a price for a different service), each with source = the NUMBER of that source in the numbered list (e.g. "3"). If there is no source, it is not evidence.
   Put FIRST the claim that best shows people PAY for this kind of help: prices, fees, what people spend, or paid services that already exist. A statistic about population, workforce or how common a problem is does not show anyone pays: it may follow, but never first.
 - keywords: 3-6 business keywords people would search for this offer (e.g. "cottage food pricing", "bookkeeping for home bakers").
-- firstStep: one concrete action they can do THIS WEEK with $0 to test the idea with real people (who, where, what to offer). Not a belief to check, an action.
+- firstStep: ONE sentence of at most 22 words, starting with a verb: one concrete action they can do THIS WEEK with $0 to test the idea with real people (who, where, what to offer). Not a belief to check, an action.
 - assumptions: everything else you believe but cannot cite (customer demand, pricing, willingness to pay…), at most 3 short ones.
 - risk: Low/Neutral/High for AI disruption and execution risk.
-- whyFit: tie it to their own words; never invent qualifications.`,
+- whyFit: ONE sentence, 8-20 words, speaking to them as "you", naming the one thing from their own words that fits this idea best (a different thing for different ideas where possible); never invent qualifications.`,
         prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words:\n${words}\n\nLocation: ${where}\nConstraints: ${JSON.stringify(body.constraints)}\n\n### Research notes\n${research.data.notes || '(none)'}\n\n### Sources\n${sourceList}`,
         check: (d) => {
           const titles = new Set(d.opportunities.map((o) => o.title.trim().toLowerCase()))

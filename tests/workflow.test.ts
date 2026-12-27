@@ -38,7 +38,7 @@ describe('full workflow', () => {
       expect(j.company).toBeNull()
       expect(j.label).toMatch(/not a job listing/)
     }
-    expect(jd.notice).toMatch(/No job-listings source/)
+    expect(jd.notice).toMatch(/not open vacancies/)
 
     const biz = await c.post('/api/v1/business/discover', { location: { city: 'Houston', region: 'TX', country: 'US' } })
     expect(biz.statusCode).toBe(201)

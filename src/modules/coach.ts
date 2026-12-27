@@ -86,7 +86,7 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
           stage: 'improve_skeptic',
           tier: 'fast',
           schema: Skeptic,
-          system: `${COACH}\nAct as a tough investor and a tough hiring manager. Give exactly 3 harsh but fair criticisms of this ${job ? 'job choice' : 'idea'}, each with one sentence on how to answer or fix it.`,
+          system: `${COACH}\nAct as a tough investor and a tough hiring manager. Give exactly 3 harsh but fair criticisms of this ${job ? 'job choice' : 'idea'}, each ONE sentence of at most 20 words, with ONE sentence of at most 20 words on how to answer or fix it.`,
           prompt: `${p.text}\n\n${target}`,
         })
         return { data: { criticisms: r.data.criticisms.slice(0, 3) } }
@@ -103,7 +103,7 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         system: `${COACH}
 Write one business idea.
 - title: max 7 words. oneLiner: one sentence on what it is.
-- solution: first person, starts with "I", max 28 words: the specific product or service for this audience and the one detail from their story that lets them build it.
+- solution: first person, starts with "I", max 22 words: the specific product or service for this audience and the one detail from their story that lets them build it.
 - audience: who would pay, near them. firstStep: one concrete action this week with $0.
 - risk: Low/Neutral/High for AI disruption: the more it needs human trust, physical presence, judgment, local knowledge or long-term relationships, the lower the risk.`,
         prompt: `${p.text}\n\n${task}`,
