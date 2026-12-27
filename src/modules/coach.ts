@@ -145,6 +145,7 @@ For each, one first-person sentence on how THIS person would solve it starting o
         ctx: ctx.ai,
         stage: 'business_plan',
         tier: 'deep',
+        thinking: 'low', // the visitor is waiting on screen
         schema: Plan,
         system: `${COACH}
 Write a one-page day-one business plan they can add to their resume and bring to an interview. Be specific to the job and company type. Never invent facts about the company, numbers or results.

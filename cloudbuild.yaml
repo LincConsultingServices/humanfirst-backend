@@ -1,12 +1,19 @@
-# Build → push → migrate → deploy to Cloud Run. See docs/DEPLOYMENT.md for one-time setup.
-#   gcloud builds submit --config cloudbuild.yaml --substitutions=_REGION=us-central1,_SERVICE=human-first-backend
+# Build → push → (migrate) → deploy a staging revision to Cloud Run. See docs/DEPLOYMENT.md for one-time setup.
+#   gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=v1
+# The new revision gets no live traffic, only its own "staging" address. Switching traffic is a separate, manual step.
+# Database migrations run only with _MIGRATE=yes.
 substitutions:
   _REGION: us-central1
   _SERVICE: human-first-backend
   _REPO: backend
   _TAG: latest
-  _VPC_CONNECTOR: hfb-connector
-  _SQL_INSTANCE: ''   # PROJECT:REGION:INSTANCE (Cloud SQL), used by the migrate job
+  _SQL_INSTANCE: hfb-pg
+  _RUNTIME_SA: hfb-runtime
+  _NETWORK: default   # private network that Redis is on
+  _MIGRATE: 'no'
+  _GEMINI_MODEL: gemini-3.8-flash
+  _MAX_INSTANCES: '10'   # keep _MAX_INSTANCES x _DB_POOL_MAX below the database's connection limit
+  _DB_POOL_MAX: '4'
 
 steps:
   - id: build
@@ -22,30 +29,39 @@ steps:
     args:
       - -c
       - |
+        if [ "${_MIGRATE}" != yes ]; then echo 'Migrations skipped (_MIGRATE is not yes)'; exit 0; fi
         gcloud run jobs deploy ${_SERVICE}-migrate --region ${_REGION} \
           --image ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_TAG} \
-          --command node --args dist/src/db/migrate.js \
-          --vpc-connector ${_VPC_CONNECTOR} \
+          --args dist/src/db/migrate.js \
+          --set-cloudsql-instances $PROJECT_ID:${_REGION}:${_SQL_INSTANCE} \
+          --service-account ${_RUNTIME_SA}@$PROJECT_ID.iam.gserviceaccount.com \
           --set-secrets DATABASE_URL=hfb-database-url:latest \
           --execute-now --wait
   - id: deploy
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
-    entrypoint: gcloud
+    entrypoint: bash
     args:
-      - run
-      - deploy
-      - ${_SERVICE}
-      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_TAG}
-      - --region=${_REGION}
-      - --vpc-connector=${_VPC_CONNECTOR}
-      - --concurrency=80
-      - --cpu=1
-      - --memory=512Mi
-      - --min-instances=1
-      - --max-instances=20
-      - --timeout=300
-      - --set-secrets=DATABASE_URL=hfb-database-url:latest,REDIS_URL=hfb-redis-url:latest,GEMINI_API_KEY=hfb-gemini-api-key:latest,AUTH_ASSERTION_PUBLIC_KEY=hfb-assertion-public-key:latest,ADMIN_API_TOKEN=hfb-admin-token:latest,METRICS_TOKEN=hfb-metrics-token:latest
-      - --set-env-vars=NODE_ENV=production,CORS_ORIGINS=https://humanfirstbykk.com,LOG_LEVEL=info
+      - -c
+      - |
+        # A service that already exists keeps its live revision. A brand-new service has no traffic to protect.
+        HOLD=
+        if gcloud run services describe ${_SERVICE} --region ${_REGION} >/dev/null 2>&1; then HOLD=--no-traffic; fi
+        gcloud run deploy ${_SERVICE} $$HOLD --tag=staging \
+          --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_TAG} \
+          --region=${_REGION} \
+          --no-allow-unauthenticated \
+          --network=${_NETWORK} --subnet=${_NETWORK} --vpc-egress=private-ranges-only \
+          --add-cloudsql-instances=$PROJECT_ID:${_REGION}:${_SQL_INSTANCE} \
+          --service-account=${_RUNTIME_SA}@$PROJECT_ID.iam.gserviceaccount.com \
+          --concurrency=80 --cpu=1 --memory=512Mi --min-instances=1 --max-instances=${_MAX_INSTANCES} --timeout=300 \
+          --startup-probe=httpGet.path=/api/v1/health,periodSeconds=5,failureThreshold=12,timeoutSeconds=3 \
+          --liveness-probe=httpGet.path=/api/v1/health,periodSeconds=30,failureThreshold=3,timeoutSeconds=5 \
+          --set-secrets=DATABASE_URL=hfb-database-url:latest,REDIS_URL=hfb-redis-url:latest,GEMINI_API_KEY=hfb-gemini-api-key:latest,AUTH_ASSERTION_PUBLIC_KEY=hfb-assertion-public-key:latest,ADMIN_API_TOKEN=hfb-admin-token:latest,METRICS_TOKEN=hfb-metrics-token:latest \
+          '--set-env-vars=^@^NODE_ENV=production@CORS_ORIGINS=https://humanfirstbykk.com,https://www.humanfirstbykk.com@LOG_LEVEL=info@GEMINI_MODEL=${_GEMINI_MODEL}@DB_POOL_MAX=${_DB_POOL_MAX}@TRUST_PROXY_HOPS=1@RATE_LIMIT_EDGE_PER_MIN=12000'
+
+serviceAccount: projects/$PROJECT_ID/serviceAccounts/hfb-build@$PROJECT_ID.iam.gserviceaccount.com
+options:
+  logging: CLOUD_LOGGING_ONLY
 
 images:
   - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_TAG}'

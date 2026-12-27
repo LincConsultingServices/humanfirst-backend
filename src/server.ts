@@ -25,4 +25,4 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
 process.on('unhandledRejection', (e) => app.log.error({ err: e }, 'unhandled rejection'))
 
 await app.listen({ host: config.HOST, port: config.PORT })
-app.log.info({ ai: !!config.GEMINI_API_KEY, jobsProvider: !!(config.ADZUNA_APP_ID && config.ADZUNA_APP_KEY) }, 'human-first-backend ready')
+app.log.info({ ai: !!config.GEMINI_API_KEY, model: config.GEMINI_MODEL, jobsProvider: !!(config.ADZUNA_APP_ID && config.ADZUNA_APP_KEY) }, 'human-first-backend ready')

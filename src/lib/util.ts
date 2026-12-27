@@ -22,6 +22,21 @@ export const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
 export const utcDay = (d = new Date()) => d.toISOString().slice(0, 10)
 export const utcMonth = (d = new Date()) => d.toISOString().slice(0, 7)
 
+/** Google counts daily search limits in Pacific time. */
+export const pacificDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+
+/** The network an address belongs to: one IPv6 customer owns a whole /64, so its addresses count as one. */
+export function ipNetwork(ip: string) {
+  const v4 = ip.match(/(\d{1,3}(?:\.\d{1,3}){3})$/)
+  if (v4) return v4[1]
+  if (!ip.includes(':')) return ip
+  const [head, tail] = ip.toLowerCase().split('::')
+  const left = head ? head.split(':') : []
+  const right = tail ? tail.split(':') : []
+  const full = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+  return full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':')
+}
+
 export function secondsUntilNextUtcDay(d = new Date()) {
   const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)
   return Math.max(1, Math.ceil((next - d.getTime()) / 1000))

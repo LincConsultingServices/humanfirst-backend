@@ -13,9 +13,9 @@ import type { Db } from '../db/client.js'
 import { AppError } from '../lib/errors.js'
 import type { Metrics } from '../lib/metrics.js'
 import { estimateTokens, sleep } from '../lib/util.js'
-import type { AiLimits, QuotaReservation } from './limits.js'
+import type { AiLimits, Budget, QuotaReservation, SpendReservation } from './limits.js'
 
-export type AiCtx = { userId: string; requestId: string; route: string; signal?: AbortSignal }
+export type AiCtx = { userId: string; budget: Budget; requestId: string; route: string; signal?: AbortSignal }
 export type Tier = 'fast' | 'deep'
 export type Usage = { prompt: number; output: number; thinking: number; total: number }
 export type Outcome = 'ok' | 'timeout' | 'rate_limited' | 'upstream_error' | 'invalid_output' | 'blocked' | 'aborted' | 'auth_error' | 'bad_request'
@@ -24,9 +24,10 @@ type GeminiResponse = {
   candidates?: {
     content?: { parts?: { text?: string; thought?: boolean }[] }
     finishReason?: string
-    groundingMetadata?: { groundingChunks?: { web?: { uri?: string; title?: string } }[] }
+    groundingMetadata?: { webSearchQueries?: string[]; groundingChunks?: { web?: { uri?: string; title?: string } }[] }
   }[]
   promptFeedback?: { blockReason?: string }
+  modelVersion?: string
   usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; totalTokenCount?: number }
   error?: { code?: number; message?: string; status?: string; details?: { '@type'?: string; retryDelay?: string }[] }
 }
@@ -42,6 +43,8 @@ class ProviderFailure extends Error {
 }
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504])
+/** A call that timed out or was cancelled may still be billed; Google does not say. Its answer is counted as this share of the longest possible one. */
+const UNSEEN_ANSWER_SHARE = 1 / 3
 const ZERO: Usage = { prompt: 0, output: 0, thinking: 0, total: 0 }
 const addUsage = (a: Usage, b: Usage): Usage => ({ prompt: a.prompt + b.prompt, output: a.output + b.output, thinking: a.thinking + b.thinking, total: a.total + b.total })
 
@@ -68,6 +71,30 @@ function parseJsonText(text: string): unknown {
   return JSON.parse(t)
 }
 
+/** Cuts texts and lists that are longer than the schema allows, at a word boundary, instead of failing a whole long answer. */
+export function parseTrimmed<S extends z.ZodType>(schema: S, data: unknown) {
+  const copy = structuredClone(data)
+  let r = schema.safeParse(copy)
+  // Zod reports a long list only once its items are valid, so nested limits need more than one pass.
+  for (let pass = 0; pass < 4 && !r.success && r.error.issues.some((i) => i.code === 'too_big'); pass++) {
+    trimPass(copy, r.error.issues)
+    r = schema.safeParse(copy)
+  }
+  return r
+}
+
+function trimPass(copy: unknown, issues: readonly z.core.$ZodIssue[]) {
+  for (const i of issues) {
+    if (i.code !== 'too_big' || !i.path.length) continue
+    const parent = i.path.slice(0, -1).reduce<any>((o, k) => o?.[k], copy)
+    const last = i.path[i.path.length - 1]
+    const v = parent?.[last]
+    const max = Number(i.maximum)
+    if (typeof v === 'string') parent[last] = `${v.slice(0, max - 1).replace(/\s+\S*$/, '')}…`
+    else if (Array.isArray(v)) parent[last] = v.slice(0, max)
+  }
+}
+
 export class GeminiService {
   constructor(
     private readonly config: Config,
@@ -78,7 +105,7 @@ export class GeminiService {
   ) {}
 
   modelFor(tier: Tier) {
-    return tier === 'deep' ? this.config.GEMINI_DEEP_MODEL : this.config.GEMINI_FAST_MODEL
+    return (tier === 'deep' ? this.config.GEMINI_DEEP_MODEL : this.config.GEMINI_FAST_MODEL) || this.config.GEMINI_MODEL
   }
 
   /** Structured generation validated against `schema`. `check` adds domain rules (return a problem string to force one repair). */
@@ -121,7 +148,9 @@ export class GeminiService {
         const text = textOf(res)
         let problem: string
         try {
-          const parsed = opts.schema.safeParse(parseJsonText(text))
+          const raw = parseJsonText(text)
+          // Gemini was not told the limits of a loose schema, so a slightly long text is trimmed, not rejected.
+          const parsed = opts.looseSchema ? parseTrimmed(opts.schema, raw) : opts.schema.safeParse(raw)
           if (parsed.success) {
             const domain = opts.check?.(parsed.data) ?? (attempt === 0 ? (opts.softCheck?.(parsed.data) ?? null) : null)
             if (!domain) return parsed.data
@@ -160,7 +189,7 @@ export class GeminiService {
         if (url && /^https:\/\//.test(url)) sources.set(url, { title: (c.web?.title || url).slice(0, 300), url })
       }
       return { notes: textOf(res).slice(0, 30_000), sources: [...sources.values()].slice(0, 25) }
-    })
+    }, this.config.SEARCH_RESERVE_PER_CALL)
   }
 
   // ---------------------------------------------------------------- internals
@@ -173,11 +202,22 @@ export class GeminiService {
     inputChars: number,
     outputBudget: number,
     work: (call: (body: Record<string, unknown>, timeoutMs: number) => Promise<GeminiResponse>) => Promise<T>,
+    searchesReserved = 0,
   ): Promise<{ data: T; model: string; usage: Usage; usageLogId: string | null }> {
     if (inputChars > this.config.GEMINI_MAX_INPUT_CHARS) throw new AppError('VALIDATION_FAILED', 'Your input is too long. Please shorten it and try again.')
     await this.limits.assertAiEnabled()
-    const estimate = estimateTokens(inputChars) * 2 + outputBudget
-    const reservation: QuotaReservation = await this.limits.reserve(ctx.userId, 0, estimate)
+    const inputTokens = estimateTokens(inputChars)
+    const estimate = inputTokens * 2 + outputBudget
+    const reservation: QuotaReservation = await this.limits.reserve(ctx.budget, 0, estimate)
+    let spend: SpendReservation
+    try {
+      spend = await this.limits.reserveSpend(ctx.budget.tier, this.limits.costMicro(inputTokens * 2, outputBudget, searchesReserved), searchesReserved)
+    } catch (e) {
+      await this.limits.release(reservation, { requests: false })
+      throw e
+    }
+    const unseen = { calls: 0, input: inputTokens, output: Math.ceil((outputBudget / 2) * UNSEEN_ANSWER_SHARE) }
+    let searches = 0
 
     let usage = ZERO
     let attempts = 0
@@ -193,15 +233,19 @@ export class GeminiService {
             const r = await this.callWithRetry(model, body, timeoutMs, ctx.signal, (n, m) => {
               attempts += n
               model = m
-            })
+            }, () => unseen.calls++)
             billed = true
             usage = addUsage(usage, usageOf(r))
+            const g = r.candidates?.[0]?.groundingMetadata
+            searches += g?.webSearchQueries?.length ?? (g?.groundingChunks?.length ? 1 : 0)
+            // Google can route a retired model name to a newer model. Never let that go unnoticed.
+            if (r.modelVersion && r.modelVersion.replace(/-\d+$/, '') !== model.replace(/-\d+$/, '')) this.log.warn({ provider: 'gemini', requested: model, served: r.modelVersion, stage }, 'gemini served a different model')
             this.checkBlocked(r)
             return r
           }),
         ctx.signal,
       )
-      return { data, model, usage, usageLogId: await this.finish(ctx, stage, model, usage, estimate, started, attempts, 'ok', 200, reservation, true) }
+      return { data, model, usage, usageLogId: await this.finish(ctx, stage, model, usage, estimate, started, attempts, 'ok', 200, reservation, true, spend, unseen, searches) }
     } catch (e) {
       if (e instanceof ProviderFailure) {
         outcome = e.outcome
@@ -211,12 +255,13 @@ export class GeminiService {
         outcome = e.code === 'REQUEST_ABORTED' ? 'aborted' : e.code === 'AI_BLOCKED' ? 'blocked' : 'upstream_error'
         if (e.code === 'AI_BUSY' || e.code === 'AI_DISABLED') {
           await this.limits.release(reservation, { requests: false })
+          await this.limits.settleSpend(spend, 0, 0)
           throw e
         }
       } else {
         outcome = 'upstream_error'
       }
-      await this.finish(ctx, stage, model, usage, estimate, started, attempts, outcome, httpStatus, reservation, billed)
+      await this.finish(ctx, stage, model, usage, estimate, started, attempts, outcome, httpStatus, reservation, billed, spend, unseen, searches)
       throw this.toAppError(e, outcome)
     }
   }
@@ -224,11 +269,22 @@ export class GeminiService {
   private async finish(
     ctx: AiCtx, stage: string, model: string, usage: Usage, reserved: number, started: number,
     attempts: number, outcome: Outcome, httpStatus: number | null, reservation: QuotaReservation, billed: boolean,
+    spend: SpendReservation, unseen: { calls: number; input: number; output: number }, searches: number,
   ): Promise<string | null> {
     const latency = Math.round(performance.now() - started)
     // Tokens: charge what the provider reported. If nothing was billed, give the reservation back.
-    if (billed && usage.total > 0) await this.limits.reconcile(reservation, usage.total).catch(() => {})
+    // Someone who cancels mid-answer still pays for it; a provider timeout only counts towards the service's spend.
+    const cancelled = outcome === 'aborted' && unseen.calls > 0 ? unseen.input + unseen.output : 0
+    const charged = (billed ? usage.total : 0) + cancelled
+    if (charged > 0) await this.limits.reconcile(reservation, charged).catch(() => {})
     else await this.limits.release(reservation, { requests: false }).catch(() => {})
+
+    const answered = usage.output + usage.thinking
+    const searched = searches || (unseen.calls ? spend.searches : 0)
+    const micro = this.limits.costMicro(Math.max(usage.prompt, usage.total - answered) + unseen.calls * unseen.input, answered + unseen.calls * unseen.output, searched)
+    await this.limits.settleSpend(spend, micro, searched).catch(() => {})
+    this.metrics.aiSpend.inc({ stage, tier: ctx.budget.tier }, micro / 1e6)
+    if (searched) this.metrics.aiSearches.inc({ stage }, searched)
 
     this.metrics.aiCalls.inc({ stage, model, outcome })
     this.metrics.aiDuration.observe({ stage, model, outcome }, latency / 1000)
@@ -291,6 +347,7 @@ export class GeminiService {
     timeoutMs: number,
     signal: AbortSignal | undefined,
     onAttempt: (n: number, model: string) => void,
+    onUnseen: () => void,
   ): Promise<GeminiResponse> {
     const deadline = Date.now() + timeoutMs * 2
     const backup = this.config.GEMINI_BACKUP_MODEL
@@ -306,6 +363,7 @@ export class GeminiService {
       const res = await this.attempt(model, body, Math.min(timeoutMs, remaining), signal)
       if ('data' in res) return res.data
       last = res.failure
+      if (res.unseen) onUnseen()
       if (last.outcome === 'aborted') throw last
       const retryable = last.outcome === 'timeout' || last.outcome === 'rate_limited' || last.outcome === 'upstream_error'
       if (!retryable) throw last
@@ -329,7 +387,7 @@ export class GeminiService {
     body: Record<string, unknown>,
     timeoutMs: number,
     signal?: AbortSignal,
-  ): Promise<{ data: GeminiResponse } | { failure: ProviderFailure; retryAfterMs?: number }> {
+  ): Promise<{ data: GeminiResponse } | { failure: ProviderFailure; retryAfterMs?: number; unseen?: boolean }> {
     const timeout = AbortSignal.timeout(timeoutMs)
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
     let res: Response
@@ -341,15 +399,15 @@ export class GeminiService {
         signal: combined,
       })
     } catch {
-      if (signal?.aborted) return { failure: new ProviderFailure('aborted', null, false) }
-      // Timeout or network error. A timed-out request may still be billed; we cannot know, so it is not charged.
-      return { failure: new ProviderFailure('timeout', null, false) }
+      if (signal?.aborted) return { failure: new ProviderFailure('aborted', null, false), unseen: true }
+      // Timeout or network error. A timed-out request may still be billed: `unseen` counts it towards the daily spend.
+      return { failure: new ProviderFailure('timeout', null, false), unseen: timeout.aborted }
     }
     let data: GeminiResponse
     try {
       data = (await res.json()) as GeminiResponse
     } catch {
-      if (signal?.aborted) return { failure: new ProviderFailure('aborted', null, false) }
+      if (signal?.aborted) return { failure: new ProviderFailure('aborted', null, false), unseen: true }
       data = {}
     }
     if (res.ok) return { data }

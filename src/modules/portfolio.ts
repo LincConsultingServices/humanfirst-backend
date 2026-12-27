@@ -105,6 +105,7 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
       const common = {
         ctx: ctx.ai,
         tier: 'deep' as const,
+        thinking: 'low' as const, // the visitor is waiting on screen; the checks below guard quality
         prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words (the ONLY facts about them):\n${words}\n\n### Target\n${oppText}`,
       }
       const r =

@@ -125,3 +125,17 @@ describe('Gemini resilience', () => {
     await t.redis.del('hfb:ai:kill')
   })
 })
+
+describe('one central model', () => {
+  it('uses GEMINI_MODEL for quick and deep steps and never switches by itself', async () => {
+    const t2 = await testApp({ GEMINI_MODEL: 'gemini-3.8-flash', GEMINI_MAX_RETRIES: '1' })
+    try {
+      expect([t2.deps.gemini.modelFor('fast'), t2.deps.gemini.modelFor('deep')]).toEqual(['gemini-3.8-flash', 'gemini-3.8-flash'])
+      t2.gemini.setDefault({ kind: 'status', status: 503 })
+      expect((await client(t2, 'u_one_model').post('/api/v1/five-us/analyze', FIVE_US)).statusCode).toBe(502)
+      expect(t2.gemini.calls.map((c) => c.model)).toEqual(['gemini-3.8-flash', 'gemini-3.8-flash'])
+    } finally {
+      await t2.close()
+    }
+  })
+})

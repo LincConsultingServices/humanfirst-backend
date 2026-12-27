@@ -134,6 +134,7 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         ctx: ctx.ai,
         stage: 'unfair_advantage',
         tier: 'deep',
+        thinking: 'low', // the visitor is waiting on screen; the honesty checks below guard quality
         schema: Advantage.extend({ inputCheck: InputCheck }),
         system: `${BASE_RULES}
 Act as an honest career counselor helping a high school or college student see the real value already in their own life.

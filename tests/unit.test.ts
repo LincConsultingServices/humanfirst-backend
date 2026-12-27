@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { inventedClaims, weakAdvantage } from '../src/modules/advantage.js'
 import { weakPortfolio } from '../src/modules/portfolio.js'
 import { payFirst, weakPayEvidence } from '../src/modules/business.js'
-import { inventedQualifications, keepRealQuotes, splitEvidence } from '../src/ai/guards.js'
+import { z } from 'zod'
+import { parseTrimmed } from '../src/ai/gemini.js'
+import { expandCitations, inventedQualifications, keepRealQuotes, sourceUrlFor, splitEvidence } from '../src/ai/guards.js'
 import { AiLimits } from '../src/ai/limits.js'
 import { loadConfig } from '../src/config.js'
 import { createMetrics } from '../src/lib/metrics.js'
@@ -30,6 +32,24 @@ describe('guards', () => {
     )
     expect(r.evidence).toEqual([{ claim: 'real', url: 'https://a.example/1', title: 'A' }])
     expect(r.assumptions).toEqual(['existing', 'fake'])
+  })
+})
+
+describe('citations and limits', () => {
+  const sources = [{ url: 'https://a.example/1' }, { url: 'https://b.example/2' }]
+  it('turns source numbers into the real links and drops unknown numbers', () => {
+    expect(sourceUrlFor('2', sources)).toBe('https://b.example/2')
+    expect(sourceUrlFor('[1]', sources)).toBe('https://a.example/1')
+    expect(sourceUrlFor('9', sources)).toBe('')
+    expect(expandCitations('Tutors charge $30 [1, 2].', sources)).toBe('Tutors charge $30 [https://a.example/1] [https://b.example/2].')
+    expect(expandCitations('No such source [7]', sources)).toBe('No such source')
+  })
+  it('trims long texts and lists instead of failing the whole answer', () => {
+    const S = z.object({ a: z.array(z.object({ x: z.string().max(12) })).max(1) })
+    const raw = { a: [{ x: 'one two three four' }, { x: 'ok' }] }
+    const fixed = parseTrimmed(S, raw)
+    expect(fixed.success && fixed.data.a).toEqual([{ x: 'one two…' }])
+    expect(parseTrimmed(S, { a: [{ x: 5 }] }).success).toBe(false) // wrong data is still rejected
   })
 })
 
@@ -163,5 +183,10 @@ describe('pay evidence', () => {
     expect(weakPayEvidence([{ title: 'A', evidence: [{ claim: 'Immigrants are 14.5% of the food workforce' }] }])).toMatch(/"A"/)
     expect(weakPayEvidence([{ title: 'A', evidence: [{ claim: 'Classes cost ₹500 per session' }] }])).toBeNull()
     expect(weakPayEvidence([{ title: 'A', evidence: [] }])).toBeNull()
+    // a minority without proof is let through (a rewrite would double the visitor's wait); a majority is not
+    const paid = { title: 'G', evidence: [{ claim: 'Classes cost $20' }] }
+    const unpaid = { title: 'B', evidence: [{ claim: 'Many people cook at home' }] }
+    expect(weakPayEvidence([paid, paid, paid, unpaid, unpaid])).toBeNull()
+    expect(weakPayEvidence([paid, paid, unpaid, unpaid, unpaid])).toMatch(/"B"/)
   })
 })

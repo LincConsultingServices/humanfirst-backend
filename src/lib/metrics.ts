@@ -57,9 +57,11 @@ export function createMetrics() {
     labelNames: ['reason'] as const,
     registers: [registry],
   })
+  const aiSpend = new client.Counter({ name: 'hfb_ai_spend_usd_total', help: 'Estimated Gemini cost in US dollars', labelNames: ['stage', 'tier'] as const, registers: [registry] })
+  const aiSearches = new client.Counter({ name: 'hfb_ai_searches_total', help: 'Google searches made by grounded research', labelNames: ['stage'] as const, registers: [registry] })
   const dbUp = new client.Gauge({ name: 'hfb_db_up', help: '1 if the last DB health check passed', registers: [registry] })
   const redisUp = new client.Gauge({ name: 'hfb_redis_up', help: '1 if the last Redis health check passed', registers: [registry] })
   const dbPool = new client.Gauge({ name: 'hfb_db_pool_clients', help: 'Postgres pool clients', labelNames: ['state'] as const, registers: [registry] })
 
-  return { registry, httpDuration, aiDuration, aiCalls, aiTokens, aiProvider429, aiRetries, aiInFlight, aiCacheHits, quotaDenied, dbUp, redisUp, dbPool }
+  return { registry, httpDuration, aiDuration, aiCalls, aiTokens, aiProvider429, aiRetries, aiInFlight, aiCacheHits, quotaDenied, aiSpend, aiSearches, dbUp, redisUp, dbPool }
 }

@@ -36,6 +36,17 @@ adj(KEYS[3], ARGV[2])
 return 1
 `
 
+const SPEND_RESERVE = `
+-- KEYS: 1 spend today (micro-dollars), 2 searches today ; ARGV: 1 cost, 2 searches, 3 cost limit, 4 search limit, 5 ttl s
+local cost = tonumber(redis.call('GET', KEYS[1]) or '0')
+local n = tonumber(redis.call('GET', KEYS[2]) or '0')
+if cost + tonumber(ARGV[1]) > tonumber(ARGV[3]) then return {0, 'daily_spend'} end
+if tonumber(ARGV[2]) > 0 and n + tonumber(ARGV[2]) > tonumber(ARGV[4]) then return {0, 'daily_searches'} end
+redis.call('INCRBY', KEYS[1], ARGV[1]) redis.call('EXPIRE', KEYS[1], ARGV[5])
+if tonumber(ARGV[2]) > 0 then redis.call('INCRBY', KEYS[2], ARGV[2]) redis.call('EXPIRE', KEYS[2], ARGV[5]) end
+return {1, 'ok'}
+`
+
 const SEM_ACQUIRE = `
 -- KEYS: 1 semaphore zset ; ARGV: 1 now ms, 2 limit, 3 lease expiry ms, 4 lease id
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
@@ -59,6 +70,7 @@ return {n, ttl}
 export type AppRedis = Redis & {
   quotaReserve(k1: string, k2: string, k3: string, rinc: number, est: number, rl: number, dl: number, ml: number, dttl: number, mttl: number): Promise<[number, string, number, number, number]>
   quotaAdjust(k1: string, k2: string, k3: string, rdelta: number, tdelta: number): Promise<number>
+  spendReserve(kCost: string, kSearch: string, cost: number, searches: number, costLimit: number, searchLimit: number, ttl: number): Promise<[number, string]>
   semAcquire(key: string, now: number, limit: number, expiry: number, id: string): Promise<number>
   windowHit(key: string, windowMs: number): Promise<[number, number]>
 }
@@ -66,6 +78,7 @@ export type AppRedis = Redis & {
 function defineScripts(r: Redis): AppRedis {
   r.defineCommand('quotaReserve', { numberOfKeys: 3, lua: QUOTA_RESERVE })
   r.defineCommand('quotaAdjust', { numberOfKeys: 3, lua: QUOTA_ADJUST })
+  r.defineCommand('spendReserve', { numberOfKeys: 2, lua: SPEND_RESERVE })
   r.defineCommand('semAcquire', { numberOfKeys: 1, lua: SEM_ACQUIRE })
   r.defineCommand('windowHit', { numberOfKeys: 1, lua: WINDOW_HIT })
   return r as AppRedis

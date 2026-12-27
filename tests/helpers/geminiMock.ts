@@ -81,7 +81,7 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
           {
             title: 'Neighbourhood tutoring circle', problem: 'Parents nearby cannot find affordable help.', solution: 'Small group sessions run from a library.', audience: 'Local parents', risk: 'Low',
             whyFit: 'You love teaching.', assumptions: ['Parents will pay a small fee'], keywords: ['tutoring', 'homework help', 'reading'], firstStep: 'Ask 5 parents at the library if they would try a free group session.',
-            evidence: [...(src[0] ? [{ claim: 'Local tutors charge $30 per hour', sourceUrl: src[0] }] : []), { claim: 'Made-up statistic', sourceUrl: 'https://not-a-real-source.example/fake' }],
+            evidence: [...(prompt.includes('\n[1] ') ? [{ claim: 'Local tutors charge $30 per hour', source: '1' }] : []), { claim: 'Made-up statistic', source: '99' }],
           },
           { title: 'Resume clinic', problem: 'Job seekers struggle with resumes.', solution: 'Weekly drop-in clinic.', audience: 'Job seekers', risk: 'Neutral', whyFit: 'People ask you for help.', assumptions: [], evidence: [], keywords: ['local help', 'small business', 'community'], firstStep: 'Offer a free first session to 3 people this Saturday.' },
           { title: 'Form-filling help desk', problem: 'Newcomers get stuck on official forms.', solution: 'Saturday help desk at the library.', audience: 'New arrivals', risk: 'Low', whyFit: 'Neighbours ask you to fill forms.', assumptions: [], evidence: [], keywords: ['local help', 'small business', 'community'], firstStep: 'Offer a free first session to 3 people this Saturday.' },
@@ -133,7 +133,7 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
         successStrategies: ['Partner with the library'], pivots: ['Offer online sessions'],
         scorecard: keys.map((k) => ({ key: k.key, label: k.key, score: Math.ceil(k.weight / 2), reason: 'Based on the conversation.', evidence: 'Not yet validated', missing: 'Customer interviews', improvement: 'Talk to parents' })),
         recommendationReason: 'Worth a cheap test before investing.',
-        verifiedFacts: [...(src[0] ? [`Local demand was discussed online [${src[0]}]`] : []), 'Half of parents want tutoring [https://made-up.example/stat]'],
+        verifiedFacts: [...(prompt.includes('\n[1] ') ? ['Local demand was discussed online [1]', 'A fact with a number that is not on the list [99]'] : []), 'Half of parents want tutoring [https://made-up.example/stat]'],
         assumptions: ['Parents will pay monthly'], missingInfo: ['Price parents accept'], mvp: 'One free trial session', requirements: ['A room', 'Reading books'],
         sevenDayPlan: ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7'], thirtyDayPlan: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
         interviewQuestions: ['How do you handle reading help today?'],
@@ -208,7 +208,7 @@ export async function startGeminiMock(opts: { port?: number; delayMs?: number } 
           candidates: [{
             content: { parts: [{ text: 'Research notes: there is some local demand and two existing providers.' }] },
             finishReason: 'STOP',
-            groundingMetadata: { groundingChunks: [{ web: { uri: 'https://example.org/source-1', title: 'Source one' } }, { web: { uri: 'https://example.org/source-2', title: 'Source two' } }] },
+            groundingMetadata: { webSearchQueries: ['one', 'two', 'three'], groundingChunks: [{ web: { uri: 'https://example.org/source-1', title: 'Source one' } }, { web: { uri: 'https://example.org/source-2', title: 'Source two' } }] },
           }],
           usageMetadata,
         })

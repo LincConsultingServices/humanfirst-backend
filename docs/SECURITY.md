@@ -19,15 +19,26 @@
 |---|---|---|
 | Per-connection IP rate limit (pre-auth) | `RATE_LIMIT_EDGE_PER_MIN` | 1200/min |
 | Per end-user IP (signed `cip` claim) | `RATE_LIMIT_IP_PER_MIN` | 120/min |
-| Per user | `RATE_LIMIT_USER_PER_MIN` | 60/min |
+| Per member / per guest | `RATE_LIMIT_USER_PER_MIN` / `RATE_LIMIT_GUEST_PER_MIN` | 60/min / 20/min |
 | Body size | `BODY_LIMIT_BYTES` | 64 KB |
-| Daily AI requests per user | `QUOTA_DAILY_REQUESTS` | 100 |
-| Daily / monthly tokens per user | `QUOTA_DAILY_TOKENS` / `QUOTA_MONTHLY_TOKENS` | 200k / 2M |
+| Daily AI requests, member / guest | `QUOTA_DAILY_REQUESTS` / `QUOTA_GUEST_DAILY_REQUESTS` | 40 / 15 |
+| Daily / monthly tokens, member | `QUOTA_DAILY_TOKENS` / `QUOTA_MONTHLY_TOKENS` | 200k / 1M |
+| Daily / monthly tokens, guest | `QUOTA_GUEST_DAILY_TOKENS` / `QUOTA_GUEST_MONTHLY_TOKENS` | 75k / 150k |
+| Validation reports a day, member / guest | `QUOTA_DAILY_REPORTS` / `QUOTA_GUEST_DAILY_REPORTS` | 3 / 0 |
+| All guests on one IP, per day | `QUOTA_GUEST_IP_DAILY_REQUESTS` / `_TOKENS` | 150 / 750k |
+| All members on one IP, per day | `QUOTA_IP_DAILY_REQUESTS` / `_TOKENS` | 600 / 3M |
+| AI requests at once per person | `AI_USER_CONCURRENCY` | 2 |
+| Whole service per day: estimated spend / Google searches | `BUDGET_DAILY_USD` / `BUDGET_DAILY_SEARCHES` | $50 / 1,400 |
+| Share of those guests may use | `BUDGET_GUEST_PERCENT` | 80% |
 | Global AI concurrency (all instances) | `AI_GLOBAL_CONCURRENCY` | 40 |
 | Per-instance AI concurrency | `AI_INSTANCE_CONCURRENCY` | 20 |
 | Kill switch | `AI_KILL_SWITCH` env, or `POST /admin/ai-kill-switch` | off |
 | Max selections per user | (code) | 10 |
 | Max real-world evidence entries | (code) | 50 per validation |
+
+**Whose allowance:** the assertion's `bud` claim names the person (account or guest id) and `tier` says `guest` or `member`. `sub` can be a single journey, so without `bud` a new journey would bring a new allowance. IPv6 addresses count per /64 network. `X-Forwarded-For` is read from our own side (`TRUST_PROXY_HOPS`), because callers can forge the first values.
+
+**Spend is an estimate** from token counts and the `PRICE_*` settings. Calls that time out or are cancelled are counted too, because Google may bill them. See today's total with `GET /api/v1/admin/ai-budget`. The counters live in Redis, so keep a Google budget alert as well.
 
 Quota reservation is atomic (a Lua script checks and increments all three counters in one step). Tests show 20 parallel reservations never overshoot the budget.
 
@@ -69,3 +80,7 @@ Quota reservation is atomic (a Lua script checks and increments all three counte
 * The frontend's own session cookie lasts 180 days and cannot be revoked server-side. Moving frontend sessions into Postgres with revocation is recommended (Phase 9 follow-up).
 * Rotate the assertion key pair by deploying a new public key first, then the new private key. Supporting two public keys at once (`kid`) is a small follow-up if you need zero-downtime rotation.
 * Put Cloud Armor (or another WAF) in front of the service for volumetric DDoS protection. The in-app limits are not a DDoS defence.
+
+## Website storage (`/api/v1/store`)
+
+The website keeps its accounts, journeys and other records here instead of in local files. Only its server can call these routes: the request needs a one-time signature for the audience `human-first-backend:store` with the subject `website`. A visitor's assertion is refused, and this one is refused on every other route. The website decides which visitor may see which record, so its signing key must stay on its server. Passwords arrive already hashed (scrypt).

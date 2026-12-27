@@ -3,14 +3,15 @@
 // ("user assertion"). This backend holds only the PUBLIC key, verifies every protected
 // request, rejects replays (jti), and loads/creates the user's profile row.
 import type { FastifyReply, FastifyRequest } from 'fastify'
-import { importSPKI, jwtVerify, type CryptoKey, type KeyObject } from 'jose'
+import { importSPKI, jwtVerify, type CryptoKey, type JWTPayload, type KeyObject } from 'jose'
 import { timingSafeEqual, createHash } from 'node:crypto'
+import type { Budget } from '../ai/limits.js'
 import type { Config } from '../config.js'
 import type { Db } from '../db/client.js'
 import { AppError } from '../lib/errors.js'
 import type { AppRedis } from '../lib/redis.js'
 
-export type AuthUser = { id: string; externalId: string; role: 'user' | 'admin'; email: string | null; clientIp: string | null }
+export type AuthUser = { id: string; externalId: string; role: 'user' | 'admin'; email: string | null; clientIp: string | null; budget: Budget }
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -40,7 +41,14 @@ export class Authenticator {
     return this.key
   }
 
-  async verify(req: FastifyRequest): Promise<AuthUser> {
+  /** The website's server itself (not a visitor), for its private storage. */
+  async verifyWebsite(req: FastifyRequest): Promise<void> {
+    const payload = await this.checkToken(req, `${this.config.AUTH_ASSERTION_AUDIENCE}:store`)
+    if (payload.sub !== 'website') throw new AppError('UNAUTHENTICATED', 'Sign in to continue.')
+  }
+
+  /** Checks signature, issuer, audience and age, and that the token was not used before. */
+  private async checkToken(req: FastifyRequest, audience: string): Promise<JWTPayload> {
     const header = req.headers.authorization
     if (!header || !/^Bearer\s+\S+$/i.test(header)) throw new AppError('UNAUTHENTICATED', 'Sign in to continue.')
     const token = header.replace(/^Bearer\s+/i, '')
@@ -50,7 +58,7 @@ export class Authenticator {
     try {
       ;({ payload } = await jwtVerify(token, await this.publicKey(), {
         issuer: this.config.AUTH_ASSERTION_ISSUER,
-        audience: this.config.AUTH_ASSERTION_AUDIENCE,
+        audience,
         algorithms: ['EdDSA'],
         maxTokenAge: `${this.config.AUTH_ASSERTION_MAX_AGE_S}s`,
         requiredClaims: ['sub', 'jti', 'iat', 'exp'],
@@ -67,6 +75,12 @@ export class Authenticator {
     const ttlMs = Math.max(1000, ((payload.exp ?? 0) * 1000 - Date.now()) + 10_000)
     const fresh = await this.redis.set(`hfb:jti:${createHash('sha256').update(jti).digest('hex').slice(0, 32)}`, '1', 'PX', ttlMs, 'NX')
     if (fresh !== 'OK') throw new AppError('UNAUTHENTICATED', 'Your session is invalid or expired. Please sign in again.')
+    return payload
+  }
+
+  async verify(req: FastifyRequest): Promise<AuthUser> {
+    const payload = await this.checkToken(req, this.config.AUTH_ASSERTION_AUDIENCE)
+    const sub = String(payload.sub)
 
     const email = typeof payload.email === 'string' && payload.email.length <= 320 ? payload.email.toLowerCase() : null
     const name = typeof payload.name === 'string' ? payload.name.slice(0, 200) : null
@@ -74,7 +88,11 @@ export class Authenticator {
     if (row.disabled_at) throw new AppError('FORBIDDEN', 'This account is disabled.')
     // End-user IP as seen by the frontend (signed, so it cannot be spoofed by the caller).
     const cip = typeof payload.cip === 'string' && payload.cip.length <= 64 && /^[0-9a-fA-F:.]+$/.test(payload.cip) ? payload.cip : null
-    return { id: row.id, externalId: row.external_user_id, role: row.role, email: row.email, clientIp: cip }
+    // Who the AI allowance belongs to. `sub` can be one journey; `bud` is the person (their account, or their
+    // guest id), so a new journey does not bring a new allowance. Both are signed by the frontend.
+    const bud = typeof payload.bud === 'string' && /^[A-Za-z0-9_-]{6,128}$/.test(payload.bud) ? `b_${payload.bud}` : row.id
+    const budget: Budget = { id: bud, tier: payload.tier === 'guest' ? 'guest' : 'member', ip: cip }
+    return { id: row.id, externalId: row.external_user_id, role: row.role, email: row.email, clientIp: cip, budget }
   }
 
   private async loadProfile(externalId: string, email: string | null, name: string | null): Promise<ProfileRow> {

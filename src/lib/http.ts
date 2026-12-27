@@ -55,6 +55,8 @@ export async function audit(
 export class StageCtx {
   readonly ai: AiCtx
   private reservation: QuotaReservation | null = null
+  private leavePerson: (() => Promise<void>) | null = null
+  private returnReport: (() => Promise<void>) | null = null
 
   constructor(
     private readonly deps: Deps,
@@ -62,7 +64,7 @@ export class StageCtx {
     readonly signal: AbortSignal,
     readonly progress: (step: string, detail?: Record<string, unknown>) => void,
   ) {
-    this.ai = { userId: req.user!.id, requestId: req.id, route: req.routeOptions.url ?? req.url, signal }
+    this.ai = { userId: req.user!.id, budget: req.user!.budget, requestId: req.id, route: req.routeOptions.url ?? req.url, signal }
   }
 
   get userId() {
@@ -70,10 +72,12 @@ export class StageCtx {
   }
 
   /** Called once before the first Gemini call of this request: checks kill switch, then counts 1 daily request. */
-  async beginAi() {
+  async beginAi(opts: { report?: boolean } = {}) {
     if (this.reservation) return
     await this.deps.limits.assertAiEnabled()
-    this.reservation = await this.deps.limits.reserve(this.userId, 1, 0)
+    this.leavePerson = await this.deps.limits.acquirePerson(this.ai.budget)
+    if (opts.report) this.returnReport = await this.deps.limits.reserveReport(this.ai.budget)
+    this.reservation = await this.deps.limits.reserve(this.ai.budget, 1, 0)
     await this.deps.db
       .query(
         `INSERT INTO usage_daily (user_id, day, requests, tokens) VALUES ($1, (now() AT TIME ZONE 'utc')::date, 1, 0)
@@ -86,6 +90,11 @@ export class StageCtx {
   /** Failed operations do not use up the daily request allowance. */
   async onFailure() {
     if (this.reservation) await this.deps.limits.release(this.reservation).catch(() => {})
+    await this.returnReport?.().catch(() => {})
+  }
+  /** Always runs at the end: the person may start another AI request. */
+  async end() {
+    await this.leavePerson?.().catch(() => {})
   }
   async onSuccess() {
     if (this.reservation) this.reservation.settled = true
@@ -128,6 +137,7 @@ export async function runStage<T>(
   try {
     const out = await work(ctx)
     await ctx.onSuccess()
+    await ctx.end()
     if (out.reused) deps.metrics.aiCacheHits.inc({ stage: req.routeOptions.url ?? 'unknown' })
     const body = { data: out.data, meta: { requestId: req.id, reused: !!out.reused } }
     if (stream) {
@@ -138,6 +148,7 @@ export async function runStage<T>(
     return reply.code(out.status ?? 200).send(body)
   } catch (e) {
     await ctx.onFailure()
+    await ctx.end()
     if (!stream) throw e
     const err = e instanceof AppError ? e : new AppError('INTERNAL', 'Something went wrong. Please try again.')
     if (!(e instanceof AppError)) req.log.error({ err: e }, 'stage failed')

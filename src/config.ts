@@ -17,6 +17,8 @@ const Env = z.object({
   PORT: int(8080, 1, 65535),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   TRUST_PROXY: bool.default(true),
+  /** How many trusted proxies sit in front (Cloud Run alone = 1, load balancer + Cloud Run = 2). X-Forwarded-For values before those can be forged. */
+  TRUST_PROXY_HOPS: int(1, 1, 5),
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DB_POOL_MAX: int(10, 1, 200),
@@ -40,9 +42,13 @@ const Env = z.object({
 
   GEMINI_API_KEY: z.string().optional().or(z.literal('').transform(() => undefined)),
   GEMINI_BASE_URL: z.string().url().default('https://generativelanguage.googleapis.com/v1beta'),
-  GEMINI_FAST_MODEL: z.string().default('gemini-3.5-flash'),
-  GEMINI_DEEP_MODEL: z.string().default('gemini-3.5-flash'),
-  GEMINI_BACKUP_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  /** The one model every AI step uses. */
+  GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]+$/).default('gemini-3.8-flash'),
+  // Optional, normally empty: a different model for the quick or the deep steps.
+  GEMINI_FAST_MODEL: z.string().default(''),
+  GEMINI_DEEP_MODEL: z.string().default(''),
+  /** Off when empty, so the model never changes by itself. If set, it gets one last try after the main model keeps failing. */
+  GEMINI_BACKUP_MODEL: z.string().default(''),
   GEMINI_TIMEOUT_MS: int(60_000, 100),
   GEMINI_RESEARCH_TIMEOUT_MS: int(90_000, 100),
   GEMINI_MAX_RETRIES: int(2, 0, 6),
@@ -58,11 +64,38 @@ const Env = z.object({
   AI_QUEUE_WAIT_MS: int(3_000, 0, 60_000),
   AI_LEASE_TTL_MS: int(180_000, 10_000),
 
-  QUOTA_DAILY_REQUESTS: int(100, 1),
+  // Signed-in members
+  QUOTA_DAILY_REQUESTS: int(40, 1),
   QUOTA_DAILY_TOKENS: int(200_000, 1000),
-  QUOTA_MONTHLY_TOKENS: int(2_000_000, 1000),
+  QUOTA_MONTHLY_TOKENS: int(1_000_000, 1000),
+  QUOTA_DAILY_REPORTS: int(3, 0),
+  // Guests (the assertion says tier=guest)
+  QUOTA_GUEST_DAILY_REQUESTS: int(15, 0),
+  QUOTA_GUEST_DAILY_TOKENS: int(75_000, 0),
+  QUOTA_GUEST_MONTHLY_TOKENS: int(150_000, 0),
+  QUOTA_GUEST_DAILY_REPORTS: int(0, 0),
+  // Everyone behind one IP address together. High, because a school or an event shares one address,
+  // but it bounds what clearing cookies or opening many accounts can gain.
+  QUOTA_GUEST_IP_DAILY_REQUESTS: int(150, 0),
+  QUOTA_GUEST_IP_DAILY_TOKENS: int(750_000, 0),
+  QUOTA_IP_DAILY_REQUESTS: int(600, 1),
+  QUOTA_IP_DAILY_TOKENS: int(3_000_000, 1000),
+  /** AI requests one person may have running at the same time. */
+  AI_USER_CONCURRENCY: int(2, 1, 20),
+
+  // The whole service together, per day. Guests stop first, at BUDGET_GUEST_PERCENT of each.
+  BUDGET_DAILY_USD: z.coerce.number().min(0).max(100_000).default(50),
+  BUDGET_DAILY_SEARCHES: int(1_400, 0),
+  BUDGET_GUEST_PERCENT: int(80, 0, 100),
+  // Prices behind the spend estimate (gemini-3.8-flash from January 2027; update when Google's change).
+  PRICE_INPUT_USD_PER_M: z.coerce.number().min(0).default(1.5),
+  PRICE_OUTPUT_USD_PER_M: z.coerce.number().min(0).default(7.5),
+  PRICE_SEARCH_USD_PER_K: z.coerce.number().min(0).default(14),
+  /** Google searches set aside for one research call until the real number is known. */
+  SEARCH_RESERVE_PER_CALL: int(4, 1, 50),
 
   RATE_LIMIT_USER_PER_MIN: int(60, 1),
+  RATE_LIMIT_GUEST_PER_MIN: int(20, 1),
   /** Per end-user IP, taken from the signed assertion's `cip` claim (the frontend proxy adds it). */
   RATE_LIMIT_IP_PER_MIN: int(120, 1),
   /** Per connecting IP (before auth). Behind the frontend proxy this is the proxy's IP, so keep it high. */

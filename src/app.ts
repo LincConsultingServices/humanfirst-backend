@@ -21,6 +21,7 @@ import opportunities from './modules/opportunities.js'
 import portfolio from './modules/portfolio.js'
 import reports from './modules/reports.js'
 import { adminRoutes, healthRoutes, usageRoutes } from './modules/system.js'
+import { storeRoutes } from './modules/store.js'
 import validation from './modules/validation.js'
 import validator from './modules/validator.js'
 import { Authenticator, requireUser } from './plugins/auth.js'
@@ -31,7 +32,8 @@ const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/
 
 export async function buildApp(config: Config, overrides: BuildOverrides = {}): Promise<{ app: FastifyInstance; deps: Deps }> {
   const app = Fastify({
-    trustProxy: config.TRUST_PROXY,
+    // Count hops from our own side: trusting the whole X-Forwarded-For header would let callers choose their IP.
+    trustProxy: config.TRUST_PROXY ? (_address: string, hop: number) => hop < config.TRUST_PROXY_HOPS : false,
     bodyLimit: config.BODY_LIMIT_BYTES,
     requestIdHeader: false,
     genReqId: (req) => {
@@ -126,11 +128,13 @@ export async function buildApp(config: Config, overrides: BuildOverrides = {}): 
       await healthRoutes(v1, deps)
 
       await v1.register(async (admin) => adminRoutes(admin, deps))
+      await v1.register(async (store) => storeRoutes(store, deps))
 
       await v1.register(async (p) => {
         p.addHook('preHandler', requireUser(auth))
         p.addHook('preHandler', async (req) => {
-          await rateLimit(deps, `user:${req.user!.id}`, config.RATE_LIMIT_USER_PER_MIN)
+          const { budget } = req.user!
+          await rateLimit(deps, `${budget.tier === 'guest' ? 'guest' : 'user'}:${budget.id}`, budget.tier === 'guest' ? config.RATE_LIMIT_GUEST_PER_MIN : config.RATE_LIMIT_USER_PER_MIN)
           const ip = req.user!.clientIp ?? (req.headers.authorization ? null : ipOf(req))
           if (ip) await rateLimit(deps, `ip:${ip}`, config.RATE_LIMIT_IP_PER_MIN)
         })

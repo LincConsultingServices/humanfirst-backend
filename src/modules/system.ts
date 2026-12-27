@@ -9,7 +9,7 @@ export async function usageRoutes(app: FastifyInstance, deps: Deps) {
   app.get('/usage/summary', async (req) => {
     const uid = req.user!.id
     const [live, last30, byStage] = await Promise.all([
-      deps.limits.usage(uid),
+      deps.limits.usage(req.user!.budget),
       many<{ day: string; requests: number; tokens: string }>(deps.db, `SELECT day::text, requests, tokens FROM usage_daily WHERE user_id = $1 AND day >= (now() AT TIME ZONE 'utc')::date - 29 ORDER BY day DESC`, [uid]),
       many<{ stage: string; calls: number; tokens: string; failures: number }>(
         deps.db,
@@ -21,6 +21,7 @@ export async function usageRoutes(app: FastifyInstance, deps: Deps) {
     return {
       data: {
         limits: live,
+        tier: req.user!.budget.tier,
         aiEnabled: !(await deps.limits.killSwitchOn()),
         last30Days: last30.map((d) => ({ day: d.day, requests: d.requests, tokens: Number(d.tokens) })),
         thisMonthByStage: byStage.map((s) => ({ stage: s.stage, calls: s.calls, tokens: Number(s.tokens), failures: s.failures })),
@@ -58,6 +59,9 @@ export async function adminRoutes(app: FastifyInstance, deps: Deps) {
     data: { enabled: await deps.limits.killSwitchOn(), forcedByEnv: deps.config.AI_KILL_SWITCH },
     meta: { requestId: req.id },
   }))
+
+  // Today's estimated spend and searches for the whole service.
+  app.get('/admin/ai-budget', async (req) => ({ data: await deps.limits.spendToday(), meta: { requestId: req.id } }))
 
   app.post('/admin/ai-kill-switch', async (req) => {
     const body = parse(z.object({ enabled: z.boolean(), reason: z.string().trim().max(300).optional() }), req.body)

@@ -18,8 +18,8 @@ export const FIVE_US = {
 const keys = await generateKeyPair('EdDSA', { extractable: true })
 export const PUBLIC_KEY_PEM = await exportSPKI(keys.publicKey)
 
-export async function mint(sub: string, opts: { aud?: string; iss?: string; expS?: number; email?: string; jti?: string; key?: CryptoKey; cip?: string } = {}) {
-  return new SignJWT({ email: opts.email ?? `${sub}@example.com`, ...(opts.cip ? { cip: opts.cip } : {}) })
+export async function mint(sub: string, opts: { aud?: string; iss?: string; expS?: number; email?: string; jti?: string; key?: CryptoKey; cip?: string; bud?: string; tier?: 'guest' | 'member' } = {}) {
+  return new SignJWT({ email: opts.email ?? `${sub}@example.com`, ...(opts.cip ? { cip: opts.cip } : {}), ...(opts.bud ? { bud: opts.bud } : {}), ...(opts.tier ? { tier: opts.tier } : {}) })
     .setProtectedHeader({ alg: 'EdDSA' })
     .setSubject(sub)
     .setIssuer(opts.iss ?? 'humanfirst-web')
@@ -69,15 +69,15 @@ export async function testApp(env: Partial<Record<keyof Config, string>> = {}, o
 }
 
 export async function resetDb(db: pg.Pool) {
-  await db.query('TRUNCATE user_profiles, ai_usage_logs, audit_logs RESTART IDENTITY CASCADE')
+  await db.query('TRUNCATE user_profiles, ai_usage_logs, audit_logs, web_documents, web_events RESTART IDENTITY CASCADE')
 }
 
 export type TestApp = Awaited<ReturnType<typeof testApp>>
 
 /** POST/GET with a fresh assertion for `user` each call. */
-export function client(t: TestApp, user: string) {
+export function client(t: TestApp, user: string, claims: Parameters<typeof mint>[1] = {}) {
   const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: unknown, headers: Record<string, string> = {}) =>
-    t.app.inject({ method, url, payload: payload as never, headers: { authorization: `Bearer ${await mint(user)}`, ...headers } })
+    t.app.inject({ method, url, payload: payload as never, headers: { authorization: `Bearer ${await mint(user, claims)}`, ...headers } })
   return {
     get: (url: string, headers?: Record<string, string>) => call('GET', url, undefined, headers),
     post: (url: string, body: unknown = {}, headers?: Record<string, string>) => call('POST', url, body, headers),

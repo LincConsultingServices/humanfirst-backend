@@ -6,11 +6,11 @@ Everything goes through [`src/ai/gemini.ts`](../src/ai/gemini.ts) (`GeminiServic
 
 | Env | Default | Used for |
 |---|---|---|
-| `GEMINI_FAST_MODEL` | `gemini-3.5-flash` | Five U's analysis, job role ideas, research (grounded), report summary |
-| `GEMINI_DEEP_MODEL` | `gemini-3.5-flash` | Unfair advantage, business ideas, portfolio, validation |
-| `GEMINI_BACKUP_MODEL` | `gemini-3.5-flash-lite` | One last try after the primary model keeps returning 429/5xx/timeouts |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | Every AI step |
+| `GEMINI_FAST_MODEL` / `GEMINI_DEEP_MODEL` | empty | Optional: a different model for the quick or the deep steps |
+| `GEMINI_BACKUP_MODEL` | empty (off) | Optional: one last try after the main model keeps returning 429/5xx/timeouts |
 
-These defaults match the models the HumanFirst frontend already uses. To make the deep stages use a stronger model, set `GEMINI_DEEP_MODEL` (for example a Pro model), but check its price and quota first.
+The model never changes by itself. If Google answers with another model than requested (it does this for retired names), the log says `gemini served a different model`. After changing the model, check its price and update the `PRICE_*` settings.
 
 ## Calls
 

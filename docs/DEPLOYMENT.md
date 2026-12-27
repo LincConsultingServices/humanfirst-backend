@@ -1,42 +1,39 @@
 # Deployment (Google Cloud Run + Cloud SQL + Redis)
 
-The HumanFirst frontend already deploys to Cloud Run (`humanfirst-web`, `us-central1`), so the backend uses the same project and region.
-
-> **Status:** not deployed yet. Deploying needs a GCP project with billing, `gcloud` installed and logged in, and permission to create Cloud SQL, Memorystore or Upstash, Secret Manager secrets, and Cloud Run services. None of this was available from the build machine.
+Everything runs in `us-central1` (Iowa), next to the frontend, in the project `humanfirst-backend-3e625`.
 
 ## 1. One-time setup
 
 ```bash
 gcloud auth login
-gcloud config set project YOUR_PROJECT_ID
+gcloud config set project humanfirst-backend-3e625
 REGION=us-central1
-
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
-  sqladmin.googleapis.com secretmanager.googleapis.com vpcaccess.googleapis.com redis.googleapis.com
-
+  sqladmin.googleapis.com secretmanager.googleapis.com compute.googleapis.com redis.googleapis.com iam.googleapis.com
 gcloud artifacts repositories create backend --repository-format=docker --location=$REGION
 ```
 
+Two service accounts, each with only what it needs:
+* `hfb-runtime` (the running backend): `roles/cloudsql.client`, and `roles/secretmanager.secretAccessor` on each of its six secrets. It cannot read the frontend's private signing key.
+* `hfb-build` (Cloud Build): `roles/artifactregistry.writer`, `roles/run.admin`, `roles/logging.logWriter`, `roles/storage.objectViewer`, and `roles/iam.serviceAccountUser` on `hfb-runtime`.
+
 ### PostgreSQL (Cloud SQL)
 ```bash
-gcloud sql instances create hfb-pg --database-version=POSTGRES_17 --region=$REGION \
-  --tier=db-custom-1-3840 --availability-type=zonal --network=default --no-assign-ip
+gcloud sql instances create hfb-pg --database-version=POSTGRES_17 --edition=enterprise --tier=db-g1-small --region=$REGION \
+  --storage-size=10 --storage-auto-increase --backup --enable-point-in-time-recovery \
+  --connector-enforcement=REQUIRED --ssl-mode=ENCRYPTED_ONLY --deletion-protection
 gcloud sql databases create hfb --instance=hfb-pg
-gcloud sql users create hfb_app --instance=hfb-pg --password="$(openssl rand -base64 24)"   # store it, then:
-printf 'postgres://hfb_app:PASSWORD@PRIVATE_IP:5432/hfb' | gcloud secrets create hfb-database-url --data-file=-
 ```
-Using a private IP plus a VPC connector keeps the database off the internet. Size `max_connections` to at least `max-instances × DB_POOL_MAX + 10`.
+Create the user `hfb_app` with a random password. Its address, stored in the secret `hfb-database-url`, uses Google's secure connector (the server refuses direct connections): `postgres://hfb_app:PASSWORD@/hfb?host=/cloudsql/PROJECT:REGION:hfb-pg`.
 
-### Redis
-Pick one:
-* **Memorystore** (private, same VPC):
-  `gcloud redis instances create hfb-redis --size=1 --region=$REGION --redis-version=redis_7_2`. Then store `redis://IP:6379` in the secret `hfb-redis-url`.
-* **Upstash** (serverless, TLS): create a database and store its `rediss://…` URL in the secret `hfb-redis-url`. No VPC connector is needed for Redis in this case.
+`db-g1-small` allows about 50 connections, so keep `_MAX_INSTANCES × _DB_POOL_MAX` below that. For heavy traffic, move to a dedicated size such as `db-custom-1-3840`.
 
-### VPC connector (for private Cloud SQL / Memorystore)
+### Redis (Memorystore)
 ```bash
-gcloud compute networks vpc-access connectors create hfb-connector --region=$REGION --range=10.8.0.0/28
+gcloud redis instances create hfb-redis --size=1 --tier=basic --region=$REGION --redis-version=redis_7_2 \
+  --network=default --enable-auth --redis-config=maxmemory-policy=noeviction
 ```
+Store `redis://:AUTH_STRING@IP:6379` in the secret `hfb-redis-url`. Redis only has a private address; Cloud Run reaches it with Direct VPC egress.
 
 ### Secrets
 ```bash
@@ -49,15 +46,19 @@ openssl rand -hex 24 | tr -d '\n' | gcloud secrets create hfb-metrics-token --da
 # optional verified jobs
 printf '%s' "$ADZUNA_APP_KEY" | gcloud secrets create hfb-adzuna-app-key --data-file=-
 ```
-Give the Cloud Run runtime service account `roles/secretmanager.secretAccessor` on these secrets. Give the Cloud Build account `roles/run.admin` and `roles/iam.serviceAccountUser`. Delete the local `.keys/` folder after uploading.
+Delete the local `.keys/` folder after uploading.
 
 ## 2. Build, migrate, deploy
 
 ```bash
-gcloud builds submit --config cloudbuild.yaml \
-  --substitutions=_REGION=us-central1,_SERVICE=human-first-backend,_VPC_CONNECTOR=hfb-connector
+gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=v1               # staging revision, no live traffic
+gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=v1,_MIGRATE=yes  # also apply new migrations first
 ```
-This builds the image, runs `dist/src/db/migrate.js` as a Cloud Run job (idempotent, with an advisory lock), then deploys the service with the secrets attached.
+The new revision only answers on its own `staging` address. After testing it, switch the traffic:
+```bash
+gcloud run services update-traffic human-first-backend --region us-central1 --to-tags staging=100
+```
+Migrations run `dist/src/db/migrate.js` as a Cloud Run job (each file once, with an advisory lock). They never run unless `_MIGRATE=yes`.
 
 To add the optional Adzuna integration:
 ```bash

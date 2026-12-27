@@ -2,7 +2,7 @@
 // actually returned) or an assumption. Uncited "evidence" is moved to assumptions.
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { inventedQualifications, splitEvidence } from '../ai/guards.js'
+import { inventedQualifications, sourceUrlFor, splitEvidence } from '../ai/guards.js'
 import { precheck } from '../ai/inputCheck.js'
 import { BASE_RULES, PROMPT_VERSION } from '../ai/prompts.js'
 import type { Deps } from '../deps.js'
@@ -35,7 +35,7 @@ const Opps = z.object({
         risk: z.enum(['Low', 'Neutral', 'High']),
         whyFit: z.string().min(10).max(500),
         assumptions: z.array(z.string().min(3).max(300)).max(6),
-        evidence: z.array(z.object({ claim: z.string().min(3).max(300), sourceUrl: z.string().max(2000) })).max(6),
+        evidence: z.array(z.object({ claim: z.string().min(3).max(300), source: z.string().max(2000) })).max(6),
         keywords: z.array(z.string().min(2).max(40)).min(3).max(6),
         firstStep: z.string().min(10).max(300),
       }),
@@ -51,10 +51,13 @@ export function payFirst<T extends { claim: string }>(ev: T[]): T[] {
   return [...ev.filter((e) => PAY_SIGNAL.test(e.claim)), ...ev.filter((e) => !PAY_SIGNAL.test(e.claim))]
 }
 
-/** Soft: asks for one rewrite when an idea's evidence never shows anyone paying. */
+/**
+ * Soft: asks for one rewrite when MOST ideas have evidence that never shows anyone paying. A rewrite redoes all
+ * 5 ideas and doubles the wait, so one or two are let through: the screens show no "why they'd pay" for those.
+ */
 export function weakPayEvidence(opps: { title: string; evidence: { claim: string }[] }[]): string | null {
   const weak = opps.filter((o) => o.evidence.length && !o.evidence.some((e) => PAY_SIGNAL.test(e.claim)))
-  if (!weak.length) return null
+  if (weak.length * 2 <= opps.length) return null
   return `for ${weak.map((o) => `"${o.title}"`).join(', ')} the evidence does not show that people pay (prices, fees, spending or paid services). Use such a claim from the sources first, or move the claim to assumptions`
 }
 
@@ -118,26 +121,27 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         ctx: ctx.ai,
         stage: 'business_research',
         system: 'You are a market researcher. Search the web and report concrete, current facts with where they came from. Do not guess numbers.',
-        query: `Local problems, unmet needs and existing services in ${where} related to: ${adv.statement}. Constraints: ${JSON.stringify(body.constraints)}. Report facts about demand, existing providers and prices.`,
+        query: `Local problems, unmet needs and existing services in ${where} related to: ${adv.statement}. Constraints: ${JSON.stringify(body.constraints)}. Report facts about demand, existing providers and prices: the 12 most useful facts, one short line each, prices first.`,
       })
 
       ctx.progress('generating_ideas', { sources: research.data.sources.length })
-      const sourceList = research.data.sources.map((s, i) => `[${i + 1}] ${s.url} — ${s.title}`).join('\n') || '(no sources found)'
+      const sourceList = research.data.sources.map((s, i) => `[${i + 1}] ${s.title}`).join('\n') || '(no sources found)'
       const r = await deps.gemini.generateJson({
         ctx: ctx.ai,
         stage: 'business_ideas',
         tier: 'deep',
+        thinking: 'low', // the visitor is waiting on screen; the checks below guard quality
         schema: Opps,
         system: `${BASE_RULES}
 Propose EXACTLY 5 different small business ideas this person is unusually well placed to start in their location. Each one solves a different real, everyday problem people would pay to fix.
 - Build every idea from their unfair advantage: the people it names, the problem it names, and the skills and lived experience behind it. Each "problem" must be one the advantage makes them especially able to solve.
 - Make the 5 genuinely different: different problems, or different groups of people, or different ways to help (teaching, a service, a small product, a community, a tool). Never 5 versions of the same idea.
 - problem: one or two plain sentences about the people and their pain, not about the person.
-- evidence: ONLY claims supported by the research notes, each with sourceUrl copied EXACTLY from the numbered source list. If there is no source, it is not evidence.
+- evidence: at most 2 claims per idea, ONLY claims supported by the research notes and about THIS kind of help (never a price for a different service), each with source = the NUMBER of that source in the numbered list (e.g. "3"). If there is no source, it is not evidence.
   Put FIRST the claim that best shows people PAY for this kind of help: prices, fees, what people spend, or paid services that already exist. A statistic about population, workforce or how common a problem is does not show anyone pays: it may follow, but never first.
 - keywords: 3-6 business keywords people would search for this offer (e.g. "cottage food pricing", "bookkeeping for home bakers").
 - firstStep: one concrete action they can do THIS WEEK with $0 to test the idea with real people (who, where, what to offer). Not a belief to check, an action.
-- assumptions: everything else you believe but cannot cite (customer demand, pricing, willingness to pay…).
+- assumptions: everything else you believe but cannot cite (customer demand, pricing, willingness to pay…), at most 3 short ones.
 - risk: Low/Neutral/High for AI disruption and execution risk.
 - whyFit: tie it to their own words; never invent qualifications.`,
         prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words:\n${words}\n\nLocation: ${where}\nConstraints: ${JSON.stringify(body.constraints)}\n\n### Research notes\n${research.data.notes || '(none)'}\n\n### Sources\n${sourceList}`,
@@ -153,7 +157,7 @@ Propose EXACTLY 5 different small business ideas this person is unusually well p
         await c.query('DELETE FROM business_opportunities WHERE user_id = $1 AND discovery_hash = $2 AND id NOT IN (SELECT business_opportunity_id FROM selected_opportunities WHERE user_id = $1 AND business_opportunity_id IS NOT NULL)', [ctx.userId, discoveryHash])
         const out: BusinessRow[] = []
         for (const o of r.data.opportunities) {
-          const { evidence, assumptions } = splitEvidence(o.evidence, o.assumptions, research.data.sources)
+          const { evidence, assumptions } = splitEvidence(o.evidence.map((e) => ({ claim: e.claim, sourceUrl: sourceUrlFor(e.source, research.data.sources) })), o.assumptions, research.data.sources)
           const ins = await c.query<BusinessRow>(
             `INSERT INTO business_opportunities (user_id, advantage_id, discovery_hash, title, problem, solution, audience, risk, why_fit, assumptions, evidence, keywords, first_step, model)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,

@@ -50,3 +50,19 @@ export function splitEvidence(
   }
   return { evidence: kept, assumptions: [...assumptions, ...moved] }
 }
+
+/**
+ * The AI cites sources by their number in the list ([3]); the server puts the real link in. Search links are
+ * very long, so having the AI copy them is slow and one wrong character loses the source.
+ */
+export function sourceUrlFor(cited: string, sources: { url: string }[]): string {
+  const n = cited.trim().match(/^\[?\s*(\d{1,2})\s*\]?$/)
+  return n ? (sources[Number(n[1]) - 1]?.url ?? '') : cited.trim()
+}
+
+/** Replaces every [n] or [n, m] in a text with the link of that source; numbers that are not on the list are removed. */
+export function expandCitations(text: string, sources: { url: string }[]): string {
+  return text.replace(/\s*\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g, (_, list: string) =>
+    list.split(',').map((n) => sources[Number(n) - 1]?.url).filter(Boolean).map((u) => ` [${u}]`).join(''),
+  )
+}

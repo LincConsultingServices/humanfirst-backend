@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { enforce, InputCheck, inputCheckRules, precheck } from '../ai/inputCheck.js'
+import { expandCitations } from '../ai/guards.js'
 import { BASE_RULES, PROMPT_VERSION } from '../ai/prompts.js'
 import type { Deps } from '../deps.js'
 import { many, one, type Queryable } from '../db/client.js'
@@ -325,15 +326,15 @@ ${opts.checkIdea ? inputCheckRules(Object.keys(IDEA_FIELDS)) + '\nCheck the idea
       const priorExperiments = ((prior?.report.experiments as (ReportT['experiments'][number] & { id: string })[] | undefined) ?? []).filter((e) => results.some((r) => r.experiment_id === e.id))
       const founderEvidence = priorExperiments.map((e) => `- ${e.experiment}: ${results.find((r) => r.experiment_id === e.id)!.actual_result}`)
 
-      await ctx.beginAi()
+      await ctx.beginAi({ report: true })
       ctx.progress('researching')
       const research = await deps.gemini.research({
         ctx: ctx.ai,
         stage: 'validator_research',
         system: 'You are a market research analyst. Use web search to find current, reliable information. Report only what sources say, with the source for each fact. If you cannot find something, say "not found". Never estimate in place of a source.',
-        query: `Research this business idea for ${v.location || "the founder's market"}:\n${v.title}\n${v.description}\n\nFind: (1) direct and indirect competitors or alternatives with their pricing/positioning, (2) evidence of demand (search trends, forums, reports), (3) any credible market-size figures with source and year, (4) regulatory or licensing issues. Keep notes concise with the URL after each fact.`,
+        query: `Research this business idea for ${v.location || "the founder's market"}:\n${v.title}\n${v.description}\n\nFind: (1) direct and indirect competitors or alternatives with their pricing/positioning, (2) evidence of demand (search trends, forums, reports), (3) any credible market-size figures with source and year, (4) regulatory or licensing issues. At most 15 facts, one short line each, naming the website after each fact.`,
       })
-      const sourceList = research.data.sources.map((s, i) => `[${i + 1}] ${s.url} — ${s.title}`).join('\n') || '(no sources found)'
+      const sourceList = research.data.sources.map((s, i) => `[${i + 1}] ${s.title}`).join('\n') || '(no sources found)'
 
       ctx.progress('writing_report', { sources: research.data.sources.length })
       const r = await deps.gemini.generateJson({
@@ -342,7 +343,7 @@ ${opts.checkIdea ? inputCheckRules(Object.keys(IDEA_FIELDS)) + '\nCheck the idea
         tier: 'deep',
         schema: Report,
         looseSchema: true, // the report schema is too large for Gemini's constrained decoding with every limit
-        thinking: 'medium',
+        thinking: 'low', // the founder is waiting on screen; scores and sources are normalised below
         maxOutputTokens: 16_000,
         timeoutMs: 150_000, // a full report is long; research (≤90 s) + this stays under the website's 300 s limit
         system: `${ADVISOR_RULES}\n${BASE_RULES}\nReturn the full structured Business Idea Validation Report.`,
@@ -359,10 +360,10 @@ ${sourceList}
 ${founderEvidence.length ? `\nREAL-WORLD EXPERIMENT RESULTS FROM THE FOUNDER (weigh these above AI assumptions):\n${founderEvidence.join('\n')}` : ''}
 
 Write the Business Idea Validation Report.
-- verifiedFacts: ONLY facts that appear in the research notes, each ending with its source URL (copied exactly from SOURCES) in brackets.
+- verifiedFacts: ONLY facts that appear in the research notes, each ending with the NUMBER of its source in SOURCES in square brackets, e.g. [3]. Never write out links.
 - competitors: verified=true only if the competitor appears in the research notes.
 - marketSize: TAM/SAM/SOM only if supported by a sourced figure; otherwise write "Not enough reliable data" and explain how to estimate it.
-- Every evidence field: cite the research note or founder answer it comes from; if there is none, write "Not yet validated".
+- Every evidence field: name the research note (with its source number, e.g. [3]) or founder answer it comes from, in one short sentence; if there is none, write "Not yet validated".
 - scorecard: one item per dimension using these keys and weights, score 0..weight: ${SCORE_DIMENSIONS.map((d) => `${d.key}=${d.label} (${d.weight})`).join('; ')}. Be strict: missing evidence lowers the score. Customer Pain Point = how painful, frequent and urgent the problem is for the customer, shown by what they already spend, lose or do to cope.
 - failureRisks: the 4-6 most serious reasons this could fail.
 - pivots: how to improve or redirect the idea if weak.
@@ -373,6 +374,10 @@ Write the Business Idea Validation Report.
 - recommendationReason: explain the overall verdict; it is an AI-assisted preliminary assessment, not proof of demand.`,
       })
 
+      const cite = (x: string) => expandCitations(x, research.data.sources)
+      r.data.verifiedFacts = r.data.verifiedFacts.map(cite)
+      r.data.failureRisks = r.data.failureRisks.map((f) => ({ ...f, evidence: cite(f.evidence) }))
+      r.data.scorecard = r.data.scorecard.map((d) => ({ ...d, reason: cite(d.reason), evidence: cite(d.evidence) }))
       const scorecard = normaliseScorecard(r.data.scorecard)
       const total = scorecard.reduce((a, b) => a + b.score, 0)
       const grounded = groundReport(r.data, research.data)
