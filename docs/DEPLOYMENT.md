@@ -58,6 +58,14 @@ The new revision only answers on its own `staging` address. After testing it, sw
 ```bash
 gcloud run services update-traffic human-first-backend --region us-central1 --to-tags staging=100
 ```
+### The separate staging backend
+`human-first-backend-staging` serves the staging website. It has its own database (`hfb_staging`, on the same server), its own login (`hfb_staging_app`, with no rights in the live database), its own Redis database (number 1) and its own service account (`hfb-staging-runtime`). It sleeps when nobody uses it. Always pass all of these together:
+```bash
+gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=v1,_MIGRATE=yes,_SERVICE=human-first-backend-staging,_RUNTIME_SA=hfb-staging-runtime,_DATABASE_SECRET=hfb-staging-database-url,_REDIS_SECRET=hfb-staging-redis-url,_MIN_INSTANCES=0,_MAX_INSTANCES=2,_DB_POOL_MAX=2
+gcloud run services update-traffic human-first-backend-staging --region us-central1 --to-latest   # after each later deployment
+```
+Live allows up to 40 database connections and staging 4, out of about 50.
+
 Migrations run `dist/src/db/migrate.js` as a Cloud Run job (each file once, with an advisory lock). They never run unless `_MIGRATE=yes`.
 
 To add the optional Adzuna integration:

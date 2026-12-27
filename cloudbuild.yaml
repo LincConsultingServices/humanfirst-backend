@@ -14,6 +14,9 @@ substitutions:
   _GEMINI_MODEL: gemini-3.8-flash
   _MAX_INSTANCES: '10'   # keep _MAX_INSTANCES x _DB_POOL_MAX below the database's connection limit
   _DB_POOL_MAX: '4'
+  _MIN_INSTANCES: '1'
+  _DATABASE_SECRET: hfb-database-url   # the separate staging service overrides these two
+  _REDIS_SECRET: hfb-redis-url
 
 steps:
   - id: build
@@ -35,7 +38,7 @@ steps:
           --args dist/src/db/migrate.js \
           --set-cloudsql-instances $PROJECT_ID:${_REGION}:${_SQL_INSTANCE} \
           --service-account ${_RUNTIME_SA}@$PROJECT_ID.iam.gserviceaccount.com \
-          --set-secrets DATABASE_URL=hfb-database-url:latest \
+          --set-secrets DATABASE_URL=${_DATABASE_SECRET}:latest \
           --execute-now --wait
   - id: deploy
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
@@ -53,10 +56,10 @@ steps:
           --network=${_NETWORK} --subnet=${_NETWORK} --vpc-egress=private-ranges-only \
           --add-cloudsql-instances=$PROJECT_ID:${_REGION}:${_SQL_INSTANCE} \
           --service-account=${_RUNTIME_SA}@$PROJECT_ID.iam.gserviceaccount.com \
-          --concurrency=80 --cpu=1 --memory=512Mi --min-instances=1 --max-instances=${_MAX_INSTANCES} --timeout=300 \
+          --concurrency=80 --cpu=1 --memory=512Mi --min-instances=${_MIN_INSTANCES} --max-instances=${_MAX_INSTANCES} --timeout=300 \
           --startup-probe=httpGet.path=/api/v1/health,periodSeconds=5,failureThreshold=12,timeoutSeconds=3 \
           --liveness-probe=httpGet.path=/api/v1/health,periodSeconds=30,failureThreshold=3,timeoutSeconds=5 \
-          --set-secrets=DATABASE_URL=hfb-database-url:latest,REDIS_URL=hfb-redis-url:latest,GEMINI_API_KEY=hfb-gemini-api-key:latest,AUTH_ASSERTION_PUBLIC_KEY=hfb-assertion-public-key:latest,ADMIN_API_TOKEN=hfb-admin-token:latest,METRICS_TOKEN=hfb-metrics-token:latest \
+          --set-secrets=DATABASE_URL=${_DATABASE_SECRET}:latest,REDIS_URL=${_REDIS_SECRET}:latest,GEMINI_API_KEY=hfb-gemini-api-key:latest,AUTH_ASSERTION_PUBLIC_KEY=hfb-assertion-public-key:latest,ADMIN_API_TOKEN=hfb-admin-token:latest,METRICS_TOKEN=hfb-metrics-token:latest \
           '--set-env-vars=^@^NODE_ENV=production@CORS_ORIGINS=https://humanfirstbykk.com,https://www.humanfirstbykk.com@LOG_LEVEL=info@GEMINI_MODEL=${_GEMINI_MODEL}@DB_POOL_MAX=${_DB_POOL_MAX}@TRUST_PROXY_HOPS=1@RATE_LIMIT_EDGE_PER_MIN=12000'
 
 serviceAccount: projects/$PROJECT_ID/serviceAccounts/hfb-build@$PROJECT_ID.iam.gserviceaccount.com

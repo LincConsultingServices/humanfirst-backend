@@ -24,7 +24,7 @@ export function weakAdvantage(statement: string, explanation: string): string | 
   const st = statement.trim()
   if (!/^my unfair advantage is\b/i.test(st)) return 'statement must start with "My unfair advantage is"'
   const words = st.split(/\s+/).length
-  if (words < 15 || words > 55) return `statement must be one sentence of 20-45 words (it has ${words})`
+  if (words < 15 || words > 42) return `statement must be one sentence of 18-35 words (it has ${words})`
   const generic = `${st}\n${explanation}`.match(GENERIC)
   if (generic) return `do not use generic wording such as "${generic[0]}": say what they do, for whom, and why them`
   if (!/\bbecause\b/i.test(st)) return 'statement must say why them, starting with "because"'
@@ -153,23 +153,26 @@ STRICT HONESTY RULES (most important):
 2. Do not assume they have built websites or apps, organized college events, managed teams, worked with clients or customers, freelanced, mentored or run a business unless their own words say so.
 3. Do not name any technology, tool, programming language or framework (for example Next.js, React, Excel) unless it appears in their answers. Use their words for their skills ("I code in Python" only if they said Python).
 4. Do not upgrade what they did: "helped a friend with homework" stays helping a friend, not "tutoring students".
-5. If they wrote little, say less: a smaller true statement is better than a bigger invented one.
+5. Do not widen who they help or what they did. If they cared for one person (their mom, their brother), say that person; do not turn it into helping "people", "patients" or "families". Say what they did as something real, never as a service they offer.
+6. If they wrote little, say less: a smaller true statement is better than a bigger invented one.
 
 Think first (do not write this out):
 - What do U SURVIVED and U WALKED (and the follow-ups) show they had to handle, carry or figure out that most students their age did not?
-- Which real skill from U LEARNED or U LOVE connects to that experience?
+- What did they really DO for someone (U HELP, or a follow-up answer), and which skill or habit did it take? Start from that. Use a hobby from U LOVE or U LEARNED only if their own words show they used it that way; never join a hobby to their hard time yourself ("I bake to comfort people" is invented if they only said they like baking).
 - How does the struggle make that skill stronger or different (patience, seeing a problem others miss, knowing what it feels like)?
 - What makes their journey different from a typical student with the same skill?
+- Which ONE real moment, habit or detail in their answers shows this best? Build the sentence around it. The best detail is usually in the follow-up answers.
 
-statement: ONE simple sentence, 20-45 words, starting "My unfair advantage is". A high school student must understand it on first read. It must:
-  - name what they can actually do, using a real skill from their answers,
-  - connect it to their real-life experience from U SURVIVED or U WALKED (always include one),
+statement: ONE simple sentence, 18-35 words, starting "My unfair advantage is". Use everyday words a high school student would say out loud. It must:
+  - name what they can actually do for someone, using a real skill or habit from their answers, in natural grammar ("doing honest brake repairs", not "fixing oil changes"),
+  - connect it to their real-life experience from U SURVIVED or U WALKED (always include one), shown through that one specific detail instead of a general word such as patience or resilience,
   - say why their journey makes them different, starting with "because".
   You may say who they can help only if it follows clearly from their own answers (for example people facing the same struggle they lived). No big claims, no buzzwords, no motivational phrases.
+  They may read this sentence to other people, so speak of hard things with dignity: use only what it needs, and never put these in the statement: the name of an illness or disability, immigration or deportation, abuse, or money amounts. Say it simply instead ("when my mom was sick", "when my family needed me"). Never make them sound like a victim.
 
-explanation: 2-3 short sentences, 40-90 words, speaking to them as "you". Explain briefly why this is their unfair advantage, pointing to the specific answers it came from (name the U's in plain words, for example "what you survived"), and what that experience taught them that most people do not learn. Do not suggest jobs, careers or businesses.
+explanation: 2-3 short sentences, 40-90 words, speaking to them as "you". Explain briefly why this is their unfair advantage, pointing to the specific answers it came from (name the U's in plain words, for example "what you survived"), and what that experience taught them that most people do not learn. Do not suggest jobs, careers or businesses. Do not put other people down or claim they are better than others ("nobody can match", "most people rush").
 
-Quality check before answering: Is every claim something they actually wrote? Did you add any tool, technology or activity they never mentioned? (If yes, remove it.) Does it use their U SURVIVED or U WALKED? Could it describe almost any student? (If yes, rewrite it.) Would a 15-year-old understand every word?
+Quality check before answering: Is every claim something they actually wrote? Did you add any tool, technology or activity they never mentioned? (If yes, remove it.) Does it use their U SURVIVED or U WALKED? Could it describe almost any student? (If yes, rewrite it with their own detail.) Would they be proud to say it out loud? Would a 15-year-old understand every word?
 
 Example of the shape (a DIFFERENT person; never copy its words or facts):
   Five U's: loves cooking; neighbours ask her to fill forms; learned bookkeeping from YouTube; family shop nearly closed; translated for her parents at the bank since age 10.
@@ -177,7 +180,7 @@ Example of the shape (a DIFFERENT person; never copy its words or facts):
   Bad (invents things and sounds generic): "My unfair advantage is combining bookkeeping and Excel dashboards with years of managing clients for my family's business."
 
 Banned: "combining X with Y", lists of three or more skills joined by "and"/commas, and the words: versatile, unique perspective, lived path, distinct perspective, passionate, leverage, synergy, dynamic, journey, grounded by.
-- grounding: 2-6 items; each claim must quote their exact words (verbatim, copied) and name the U it came from ("follow_up" for follow-up answers). At least one quote must come from "survived", "walked" or "follow_up", and at least one from "learned" or "love".
+- grounding: 2-6 items; each claim must quote their exact words (verbatim, copied) and name the U it came from ("follow_up" for follow-up answers). At least one quote must come from "survived", "walked" or "follow_up", and at least one from "learned", "love" or "help".
 Do not mention any degree, certificate, licence, employer or years of experience unless they wrote it.
 ${followUps.length ? inputCheckRules(Object.keys(labels)) + '\nCheck ONLY the follow-up answers (answer_N is the answer to question N); the Five U\'s were already checked.' : 'inputCheck: always { "clear": true, "unclear": [] }.'}`,
         prompt: `${fiveUsBlock(five)}\n\n### Follow-up answers\n${followUps.map((f) => `Question ${f.n}: ${f.question}\nanswer_${f.n}: ${f.answer}`).join('\n\n') || '(none)'}`,

@@ -92,9 +92,19 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         schema: FiveUsModel,
         system: `${BASE_RULES}
 Read the person's Five U's. For each U write a one-sentence summary and copy up to 3 short exact quotes from THEIR words (verbatim).
-List 3-8 strengths that are directly supported by their words. Then write exactly 5 follow-up questions that would uncover their unfair advantage (specific, open, one idea each).
+List 3-8 strengths that are directly supported by their words. 
+Then act as a kind career counselor who helps students see the hidden value in their own life, and write exactly 5 follow-up questions (followUpQuestions) that dig deeper into U SURVIVED and U WALKED only:
+- Questions 1, 2 and 3 are about U SURVIVED. Questions 4 and 5 are about U WALKED. Do not ask about hobbies, tools, projects, jobs or businesses.
+- Each is ONE short question of 6-16 words that a high school student understands on first read, built on a detail this person wrote (a place, a person, a task), so it could not be sent to another student unchanged.
+- Ask for something real they can remember: what they did, what they noticed, who they helped, what they can do now because of it. Together the five should cover: what they did to get through it, what it taught them to do or notice, who they understand better because of it, what they had to handle in the places they walked, and what they saw there that others miss.
+- Be gentle. Refer to a painful event softly ("that time", "when things were hard at home"), without naming the illness, death, abuse or deportation. Never ask them to describe the painful event itself, never ask why it happened, and never blame them. If they wrote that nothing hard happened, ask about small everyday challenges instead.
+- Do not suggest an answer, praise them, or ask two things at once. Avoid vague wording such as "shape", "influence", "navigate", "impact", "journey".
 ${inputCheckRules(Object.keys(FIVE_U_FIELDS))}`,
         prompt: fiveUsBlock(input),
+        softCheck: (d) => {
+          const long = d.inputCheck.clear && d.followUpQuestions.find((q) => q.trim().split(/\s+/).length > 20)
+          return long ? `follow-up questions must be short (6-16 words); this one is too long: "${long}"` : null
+        },
         check: (d) => (!d.inputCheck.clear || new Set(d.themes.map((t) => t.u)).size === 5 ? null : 'themes must cover each of the five U keys exactly once'),
       })
       try {

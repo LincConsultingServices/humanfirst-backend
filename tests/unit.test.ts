@@ -143,7 +143,7 @@ describe('weakAdvantage', () => {
   })
   it('needs the people and the reason', () => {
     expect(weakAdvantage('My unfair advantage is building small apps and clear videos for local shop owners who need help getting online, which few people around me can do.', EXPL)).toMatch(/because/)
-    expect(weakAdvantage('My unfair advantage is teaching.', EXPL)).toMatch(/20-45 words/)
+    expect(weakAdvantage('My unfair advantage is teaching.', EXPL)).toMatch(/18-35 words/)
   })
 })
 
