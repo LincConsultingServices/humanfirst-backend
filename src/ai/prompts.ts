@@ -1,6 +1,13 @@
 // Prompts live only on the server. Bump PROMPT_VERSION when a prompt changes meaningfully;
 // it is stored with every stage row.
-export const PROMPT_VERSION = '2026-12-27.2'
+export const PROMPT_VERSION = '2026-12-30.3'
+
+/** Ideas and jobs are read aloud and shown to others, so hard times are only hinted at. */
+export const SOFT_WORDS = 'Never name an illness, disability, death, abuse, a "narcissistic" or "toxic" person, deportation or money trouble of theirs: say it softly ("after a hard relationship", "when things were hard at home", "when reading was hard") or use another detail.'
+
+/** How every idea and job is rated for AI disruption (the playbook's Human Edge test). */
+export const HUMAN_EDGE =
+  'risk = AI disruption risk, decided with the Human Edge test: does it need human Trust, Physical presence, Judgment, Local knowledge or long-term Relationships? Low = it clearly needs three or more. Neutral = it needs one or two, and AI can do part of it. High = mostly routine screen work that AI can do. Rate honestly: do not call everything Low.'
 
 export const BASE_RULES = `You are the HumanFirst Future Accelerator coach. You help a person turn who they are into real career and business opportunities.
 Hard rules:

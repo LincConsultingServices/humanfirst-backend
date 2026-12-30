@@ -102,6 +102,18 @@ describe('Gemini resilience', () => {
     expect((await t.db.query('SELECT count(*)::int n FROM unfair_advantages')).rows[0].n).toBe(0)
   })
 
+  it('keeps the honest first answer when only its style was wrong and the rewrite is worse', async () => {
+    await analyze('u_style')
+    const grounding = [{ claim: 'Teaches reading', source: 'love', quote: 'Teaching kids to read' }, { claim: 'Helps neighbours', source: 'help', quote: 'Neighbours ask me' }]
+    t.gemini.push(
+      { kind: 'custom', body: { statement: 'My unfair advantage is teaching.', explanation: 'You already help kids with their reading.', grounding, inputCheck: { clear: true, unclear: [] } } },
+      { kind: 'custom', body: { statement: 'My unfair advantage is my MBA from Harvard.', explanation: 'You are a certified consultant with a PhD.', grounding, inputCheck: { clear: true, unclear: [] } } },
+    )
+    const r = await client(t, 'u_style').post('/api/v1/advantage/generate', {})
+    expect(r.statusCode).toBe(201)
+    expect(r.json().data.statement).toBe('My unfair advantage is teaching.')
+  })
+
   it('accepts the repaired answer when the model fixes an invented qualification', async () => {
     await analyze('u_fix')
     t.gemini.push({ kind: 'custom', body: { statement: 'My unfair advantage is my MBA.', explanation: 'An MBA plus lived experience of moving countries.', grounding: [{ claim: 'x', source: 'love', quote: 'Teaching kids to read' }, { claim: 'y', source: 'help', quote: 'Neighbours ask me' }] } })

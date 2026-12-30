@@ -7,7 +7,7 @@ import { AppError, notFound } from '../lib/errors.js'
 import { audit, parse, rateLimit, Uuid } from '../lib/http.js'
 import { loadAdvantage } from './advantage.js'
 import { toBusinessDto, type BusinessRow } from './business.js'
-import { toJobDto, type JobRow } from './jobs.js'
+import { plainTitle, toJobDto, type JobRow } from './jobs.js'
 
 const MatchBody = z.object({ advantageId: Uuid.optional(), limit: z.number().int().min(1).max(50).default(10) })
 const SelectBody = z.object({ kind: z.enum(['job', 'business']), opportunityId: Uuid, rank: z.number().int().min(1).max(10).default(1) })
@@ -37,6 +37,7 @@ export async function loadSelection(deps: Deps, userId: string, id: string) {
   if (sel.kind === 'job') {
     const job = await one<JobRow>(deps.db, 'SELECT * FROM job_opportunities WHERE id = $1 AND user_id = $2', [sel.job_opportunity_id, userId])
     if (!job) throw notFound('Opportunity')
+    job.title = plainTitle(job.title)
     return { sel, kind: 'job' as const, job, business: null, advantageId: job.advantage_id, title: job.title }
   }
   const business = await one<BusinessRow>(deps.db, 'SELECT * FROM business_opportunities WHERE id = $1 AND user_id = $2', [sel.business_opportunity_id, userId])
@@ -117,7 +118,7 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
       [userId],
     )
     return {
-      data: rows.map((r) => ({ id: r.id, kind: r.kind, opportunityId: r.job_opportunity_id ?? r.business_opportunity_id, title: r.title, rank: r.rank, createdAt: r.created_at })),
+      data: rows.map((r) => ({ id: r.id, kind: r.kind, opportunityId: r.job_opportunity_id ?? r.business_opportunity_id, title: plainTitle(r.title), rank: r.rank, createdAt: r.created_at })),
       meta: { requestId: req.id },
     }
   })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { inventedClaims, weakAdvantage } from '../src/modules/advantage.js'
+import { inventedClaims, splitLessons, weakAdvantage } from '../src/modules/advantage.js'
 import { weakPortfolio } from '../src/modules/portfolio.js'
-import { payFirst, weakPayEvidence } from '../src/modules/business.js'
+import { factsOnce, payFirst, weakPayEvidence } from '../src/modules/business.js'
 import { z } from 'zod'
 import { parseTrimmed } from '../src/ai/gemini.js'
 import { expandCitations, inventedQualifications, keepRealQuotes, sourceUrlFor, splitEvidence } from '../src/ai/guards.js'
@@ -133,17 +133,37 @@ describe('withoutSizeLimits', () => {
   })
 })
 
+describe('factsOnce', () => {
+  it('lets one price prove only one idea', () => {
+    const r = factsOnce([
+      { evidence: [{ claim: 'Mediation costs $4,000 to $8,000', source: '1' }] },
+      { evidence: [{ claim: 'A package is $4,000 to $8,000', source: '1' }, { claim: 'Tutors charge $30 per hour', source: '2' }, { claim: 'Many parents ask for help', source: '1' }] },
+    ])
+    expect(r[0].evidence).toHaveLength(1)
+    expect(r[1].evidence.map((e) => e.claim)).toEqual(['Tutors charge $30 per hour', 'Many parents ask for help'])
+  })
+})
+
 describe('weakAdvantage', () => {
-  const EXPL = 'Families need help. You know their language. This could point to tutoring.'
-  it('accepts a statement that says what, for whom and why', () => {
-    expect(weakAdvantage('My unfair advantage is turning confusing tech into short, clear videos for first-generation students and their families, because I code, I edit video, and I have lived their moves and money stress.', EXPL)).toBeNull()
+  const EXPL = 'You turn difficult life experiences into lessons that help you lead, connect with, and understand people.'
+  const I = 'My unfair advantage is that I have learned to '
+  const GOOD = I + 'treat everyone equally, trust my own decisions, stay focused on clear goals, build connections despite limited resources, and respect people for who they are.'
+  it('accepts one sentence of lessons with the hidden strength', () => {
+    expect(weakAdvantage(GOOD, EXPL)).toBeNull()
+    expect(splitLessons(GOOD)).toEqual(['treat everyone equally', 'trust my own decisions', 'stay focused on clear goals', 'build connections despite limited resources', 'respect people for who they are'])
+    expect(splitLessons(I + 'stay calm and ask for help.')).toEqual(['stay calm', 'ask for help'])
   })
   it('rejects the old skills-list style', () => {
-    expect(weakAdvantage('My unfair advantage is combining fullstack programming in Python and Java with versatile video editing experience, grounded by the resilience of a first-generation graduate who helps others.', EXPL)).toMatch(/generic wording/)
+    expect(weakAdvantage('My unfair advantage is that I have learned to be combining fullstack programming in Python and Java with versatile video editing experience, grounded by the resilience of a first-generation graduate who helps others.', EXPL)).toMatch(/generic wording/)
   })
-  it('needs the people and the reason', () => {
-    expect(weakAdvantage('My unfair advantage is building small apps and clear videos for local shop owners who need help getting online, which few people around me can do.', EXPL)).toMatch(/because/)
-    expect(weakAdvantage('My unfair advantage is teaching.', EXPL)).toMatch(/18-35 words/)
+  it('keeps private details out of a sentence they may read aloud', () => {
+    expect(weakAdvantage('My unfair advantage is that I have learned to tell the truth, and save dollars for my family every week.', EXPL)).toMatch(/dollars/)
+  })
+  it('needs the shape, at least two lessons and a short hidden strength', () => {
+    expect(weakAdvantage('My unfair advantage is teaching.', EXPL)).toMatch(/I have learned to/)
+    expect(weakAdvantage(I + 'treat every single person I meet in the same fair way.', EXPL)).toMatch(/at least 2/)
+    expect(weakAdvantage(I + 'listen and wait.', EXPL)).toMatch(/12-36 words/)
+    expect(weakAdvantage(GOOD, 'This is a strength that helps people.')).toMatch(/starts with "You"/)
   })
 })
 

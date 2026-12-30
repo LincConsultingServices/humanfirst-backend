@@ -17,17 +17,30 @@ const Body = z.object({
   regenerate: Regenerate,
 })
 
-const GENERIC = /\b(combin(e|es|ing)\b|versatile|unique perspective|distinct perspective|lived path|passionate|leverag|synerg|dynamic|grounded by)/i
+const GENERIC = /\b(combin(e|es|ing)\b|versatile|distress|unique perspective|distinct perspective|lived path|passionate|leverag|synerg|dynamic|grounded by)/i
 
-/** Why a statement is not yet a meaningful advantage (a list of skills, generic words, wrong length), or null. */
+/** "My unfair advantage is that I have learned to A, B, C, and D." → the lessons (A, B, C, D). */
+export const LESSONS = /^my unfair advantage is that I have learned to /i
+export const splitLessons = (statement: string) =>
+  statement.trim().replace(LESSONS, '').replace(/\.$/, '').split(/,\s*(?:and\s+)?|\s+and\s+(?=[^,]*$)/i).map((x) => x.trim()).filter(Boolean)
+
+/** They may read this sentence aloud, so hard things are said simply and without private details. */
+const PRIVATE = /\$|₹|€|£|\b(dollars?|rupees?|bucks|cancer|autis\w*|disab\w*|depress\w*|deport\w*|immigra\w*|undocumented|abus\w*|suicid\w*|alcohol\w*|addict\w*|(fought|fights?|fighting))\b/i
+
+/** Why a statement is not yet a meaningful advantage (wrong shape, generic words, wrong length), or null. */
 export function weakAdvantage(statement: string, explanation: string): string | null {
   const st = statement.trim()
-  if (!/^my unfair advantage is\b/i.test(st)) return 'statement must start with "My unfair advantage is"'
-  const words = st.split(/\s+/).length
-  if (words < 15 || words > 42) return `statement must be one sentence of 18-35 words (it has ${words})`
+  if (!LESSONS.test(st)) return 'statement must start with "My unfair advantage is that I have learned to"'
   const generic = `${st}\n${explanation}`.match(GENERIC)
-  if (generic) return `do not use generic wording such as "${generic[0]}": say what they do, for whom, and why them`
-  if (!/\bbecause\b/i.test(st)) return 'statement must say why them, starting with "because"'
+  if (generic) return `do not use generic wording such as "${generic[0]}": say the real lesson in plain words`
+  const priv = st.match(PRIVATE)
+  if (priv) return `they may read the statement to other people, so do not mention "${priv[0]}": say it simply, for example "when my family needed me", or use another moment`
+  if (splitLessons(st).length < 2) return 'statement must join at least 2 lessons, each taken from a different answer'
+  const count = (x: string) => x.split(/\s+/).filter(Boolean).length
+  const n = count(st.replace(LESSONS, ''))
+  if (n < 8 || n > 42) return `the lessons (after "I have learned to") must be 12-36 words in total (they have ${n})`
+  if (!/^you\b/i.test(explanation.trim())) return 'explanation must be one sentence that starts with "You"'
+  if (count(explanation) > 34) return `explanation must be one sentence of 12-26 words (it has ${count(explanation)})`
   return null
 }
 
@@ -62,7 +75,7 @@ export function inventedClaims(output: string, source: string): string | null {
 const FOLLOW_UP_ASK = 'Please answer in a few real words about yourself, or leave a question blank to skip it.'
 
 const Advantage = z.object({
-  statement: z.string().min(10).max(300),
+  statement: z.string().min(10).max(400),
   explanation: z.string().min(20).max(1500),
   grounding: z
     .array(z.object({ claim: z.string().min(3).max(300), source: z.enum(['love', 'help', 'learned', 'survived', 'walked', 'follow_up']), quote: z.string().min(3).max(300) }))
@@ -137,7 +150,7 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         thinking: 'low', // the visitor is waiting on screen; the honesty checks below guard quality
         schema: Advantage.extend({ inputCheck: InputCheck }),
         system: `${BASE_RULES}
-Act as an honest career counselor helping a high school or college student see the real value already in their own life.
+Act as a career counselor who helps students see the hidden value in their own life. You are honest: the value must really be there in what they wrote.
 Your ONLY job here is to name their genuine unfair advantage from what they actually told you. No business ideas, no job titles, no career advice, no action plans, no motivational quotes.
 
 The Five U's:
@@ -154,32 +167,37 @@ STRICT HONESTY RULES (most important):
 3. Do not name any technology, tool, programming language or framework (for example Next.js, React, Excel) unless it appears in their answers. Use their words for their skills ("I code in Python" only if they said Python).
 4. Do not upgrade what they did: "helped a friend with homework" stays helping a friend, not "tutoring students".
 5. Do not widen who they help or what they did. If they cared for one person (their mom, their brother), say that person; do not turn it into helping "people", "patients" or "families". Say what they did as something real, never as a service they offer.
-6. If they wrote little, say less: a smaller true statement is better than a bigger invented one.
+6. Never use the words "customers", "clients" or "patients" unless they wrote them: say "people", or the person they named.
+   Do not add small details they did not write, such as "without being asked", "every day", "quietly" or "on my own". Keep their own words for people, places and things: "hospital" stays "hospital".
+7. Keep each fact where it belongs: do not join an age, place, person or reason from one answer to something in another answer.
+8. If they wrote little, say less: a smaller true statement is better than a bigger invented one.
 
-Think first (do not write this out):
-- What do U SURVIVED and U WALKED (and the follow-ups) show they had to handle, carry or figure out that most students their age did not?
-- What did they really DO for someone (U HELP, or a follow-up answer), and which skill or habit did it take? Start from that. Use a hobby from U LOVE or U LEARNED only if their own words show they used it that way; never join a hobby to their hard time yourself ("I bake to comfort people" is invented if they only said they like baking).
-- How does the struggle make that skill stronger or different (patience, seeing a problem others miss, knowing what it feels like)?
-- What makes their journey different from a typical student with the same skill?
-- Which ONE real moment, habit or detail in their answers shows this best? Build the sentence around it. The best detail is usually in the follow-up answers.
+How to find it (do not write this out):
+- Go through the follow-up answers one by one. For each, name the lesson in it: what did that hard time or that part of their life teach them to DO, or how did it teach them to treat people?
+- Keep the lesson as they meant it. "I learned to see everyone the same" is "treat everyone equally". "I started going to networking sessions" is "build connections".
+- If one answer holds two ideas that belong together, keep both: "I accept people but keep my limits" is "accept people as they are while keeping clear limits". Do not shorten a lesson until its meaning changes.
+- Where their words also show what made it hard, you may keep that in a few words ("build connections despite limited resources"), but only if both parts are in the SAME answer.
+- Blank, "no" or very short answers give no lesson: leave them out. If fewer than 2 lessons are left, take the others from what they did in U SURVIVED, U WALKED or U HELP.
+- An answer that only tells what they did ("I made a chart of her pills") still has a lesson in it: say the ability it shows ("keep things organized when life gets hard").
+- If two answers give the same lesson, say it once.
 
-statement: ONE simple sentence, 18-35 words, starting "My unfair advantage is". Use everyday words a high school student would say out loud. It must:
-  - name what they can actually do for someone, using a real skill or habit from their answers, in natural grammar ("doing honest brake repairs", not "fixing oil changes"),
-  - connect it to their real-life experience from U SURVIVED or U WALKED (always include one), shown through that one specific detail instead of a general word such as patience or resilience,
-  - say why their journey makes them different, starting with "because".
-  You may say who they can help only if it follows clearly from their own answers (for example people facing the same struggle they lived). No big claims, no buzzwords, no motivational phrases.
-  They may read this sentence to other people, so speak of hard things with dignity: use only what it needs, and never put these in the statement: the name of an illness or disability, immigration or deportation, abuse, or money amounts. Say it simply instead ("when my mom was sick", "when my family needed me"). Never make them sound like a victim.
+statement: ONE sentence in exactly this shape: "My unfair advantage is that I have learned to <lesson>, <lesson>, <lesson>, <lesson>, and <lesson>."
+  One lesson for each follow-up answer that has one, in the order of the answers: 2 to 5 lessons.
+  Each lesson is 3-10 words and starts with a verb (treat, trust, stay, build, respect). All lessons together: 12-36 words.
+  Lessons are about how they act, decide and treat people. They are not a list of school subjects or job skills, and they do not retell the events.
+  Do not use the word "because". Everyday words a high school student would say. No big claims and no buzzwords.
+  They may read this sentence to other people, so never put these in the statement: the name of an illness or disability, a death, immigration or deportation, abuse, fights at home, prices or money amounts. Never make them sound like a victim.
 
-explanation: 2 short sentences, 20-40 words in total, speaking to them as "you". First: the thing they did that proves it. Second: what it taught them to do. Do not repeat the statement, and do not start with "This comes from" or "This is your unfair advantage". Do not suggest jobs, careers or businesses. Do not put other people down or claim they are better than others ("nobody can match", "most people rush").
+explanation: their hidden strength. ONE sentence of 12-26 words that starts with "You". Say the one thing all the lessons have in common: what they do with hard experiences, and how it helps them with people or with the things they do in U HELP or U LEARNED. Like: "You turn <what they went through, said softly> into <what they do with it>". It must add something, not repeat the statement. Do not suggest jobs, careers or businesses. Never compare them with "most students" or "others".
 
-Quality check before answering: Is every claim something they actually wrote? Did you add any tool, technology or activity they never mentioned? (If yes, remove it.) Does it use their U SURVIVED or U WALKED? Could it describe almost any student? (If yes, rewrite it with their own detail.) Would they be proud to say it out loud? Would a 15-year-old understand every word?
+Quality check before answering: Does every lesson come from something they actually wrote? Is any lesson your own idea of what they should have learned? (If yes, remove it.) Would they say "yes, that is me"? Would a 15-year-old understand every word?
 
-Example of the shape (a DIFFERENT person; never copy its words or facts):
-  Five U's: loves cooking; neighbours ask her to fill forms; learned bookkeeping from YouTube; family shop nearly closed; translated for her parents at the bank since age 10.
-  Good: "My unfair advantage is making money paperwork simple for families who find it confusing, because I learned bookkeeping myself and I have translated bank forms for my parents since I was ten."
-  Bad (invents things and sounds generic): "My unfair advantage is combining bookkeeping and Excel dashboards with years of managing clients for my family's business."
+Example of the shape (a DIFFERENT person; never copy its words or lessons):
+  Follow-up answers: "I stopped waiting for people to pick me" / "I asked the same question until I got it" / "I wrote everything down" / "we had one computer so I planned my time" / "I learned my grandfather needs time to answer".
+  Good statement: "My unfair advantage is that I have learned to make the first move, keep asking until I understand, write things down, plan my time around what I have, and wait patiently for people to answer."
+  Good explanation: "You turn moments when you had very little help into simple habits that make other people feel heard."
 
-Banned: "combining X with Y", lists of three or more skills joined by "and"/commas, and the words: versatile, unique perspective, lived path, distinct perspective, passionate, leverage, synergy, dynamic, journey, grounded by.
+Banned: "combining X with Y", and the words: versatile, unique perspective, lived path, distinct perspective, passionate, leverage, synergy, dynamic, journey, resilience, grounded by.
 - grounding: 2-6 items; each claim must quote their exact words (verbatim, copied) and name the U it came from ("follow_up" for follow-up answers). At least one quote must come from "survived", "walked" or "follow_up", and at least one from "learned", "love" or "help".
 Do not mention any degree, certificate, licence, employer or years of experience unless they wrote it.
 ${followUps.length ? inputCheckRules(Object.keys(labels)) + '\nCheck ONLY the follow-up answers (answer_N is the answer to question N); the Five U\'s were already checked.' : 'inputCheck: always { "clear": true, "unclear": [] }.'}`,

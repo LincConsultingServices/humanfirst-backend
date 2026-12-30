@@ -117,7 +117,7 @@ describe('meaningful unfair advantage', () => {
     await c.post('/api/v1/five-us/analyze', FIVE_US)
     t.gemini.reset()
     const res = await c.post('/api/v1/advantage/generate', {})
-    expect(res.json().data.statement).toMatch(/^My unfair advantage is helping .* because /)
+    expect(res.json().data.statement).toMatch(/^My unfair advantage is that I have learned to help /)
     expect(t.gemini.calls.filter((x) => x.stage === 'unfair_advantage')).toHaveLength(1)
   })
 })

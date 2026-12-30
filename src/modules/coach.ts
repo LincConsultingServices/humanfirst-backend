@@ -5,7 +5,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { inventedQualifications } from '../ai/guards.js'
-import { BASE_RULES } from '../ai/prompts.js'
+import { BASE_RULES, HUMAN_EDGE } from '../ai/prompts.js'
 import type { Deps } from '../deps.js'
 import { AppError } from '../lib/errors.js'
 import { parse, runStage } from '../lib/http.js'
@@ -105,7 +105,7 @@ Write one business idea.
 - title: max 7 words. oneLiner: one sentence on what it is.
 - solution: first person, starts with "I", max 22 words: the specific product or service for this audience and the one detail from their story that lets them build it.
 - audience: who would pay, near them. firstStep: one concrete action this week with $0.
-- risk: Low/Neutral/High for AI disruption: the more it needs human trust, physical presence, judgment, local knowledge or long-term relationships, the lower the risk.`,
+- ${HUMAN_EDGE}`,
         prompt: `${p.text}\n\n${task}`,
         check: (d) => inventedQualifications(d.solution, p.words),
       })

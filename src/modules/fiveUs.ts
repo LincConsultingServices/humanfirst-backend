@@ -32,6 +32,8 @@ export type FiveUsAnalysisT = z.infer<typeof FiveUsAnalysis>
 const FiveUsModel = FiveUsAnalysis.extend({ inputCheck: InputCheck })
 
 export const FIVE_U_FIELDS = { love: '“Love” answer', help: '“Help” answer', learned: '“Learned” answer', survived: '“Survived” answer', walked: '“Walked” answer' }
+/** Painful things a follow-up question must not name back to the person. */
+const HARSH = /\b(cancer|autis\w*|dyslexi\w*|adhd|disab\w*|deport\w*|abus\w*|suicid\w*|narcissis\w*|toxic|harmful|(fought|fights?|fighting))\b/i
 const FIVE_U_ASK = 'Please use a few real words about you, for example “teaching kids to read” or “fixing bikes for neighbours”.'
 
 export type FiveUsRow = FiveUs & {
@@ -93,17 +95,30 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         system: `${BASE_RULES}
 Read the person's Five U's. For each U write a one-sentence summary and copy up to 3 short exact quotes from THEIR words (verbatim).
 List 3-8 strengths that are directly supported by their words. 
-Then act as a kind career counselor who helps students see the hidden value in their own life, and write exactly 5 follow-up questions (followUpQuestions) that dig deeper into U SURVIVED and U WALKED only:
-- Questions 1, 2 and 3 are about U SURVIVED. Questions 4 and 5 are about U WALKED. Do not ask about hobbies, tools, projects, jobs or businesses.
-- Each is ONE short question of 6-16 words that a high school student understands on first read, built on a detail this person wrote (a place, a person, a task), so it could not be sent to another student unchanged.
-- Ask for something real they can remember: what they did, what they noticed, who they helped, what they can do now because of it. Together the five should cover: what they did to get through it, what it taught them to do or notice, who they understand better because of it, what they had to handle in the places they walked, and what they saw there that others miss.
-- Be gentle. Refer to a painful event softly ("that time", "when things were hard at home"), without naming the illness, death, abuse or deportation. Never ask them to describe the painful event itself, never ask why it happened, and never blame them. If they wrote that nothing hard happened, ask about small everyday challenges instead.
-- Do not suggest an answer, praise them, or ask two things at once. Avoid vague wording such as "shape", "influence", "navigate", "impact", "journey".
+Then act as a kind career counselor who helps students see the hidden value in their own life, and write exactly 5 follow-up questions (followUpQuestions). They dig into U SURVIVED and U WALKED, and use the other U's to make them personal. Each answer will become one lesson in this person's unfair advantage, so each question must bring out ONE thing they learned to do that they may not see as special.
+Think first (do not write this out): list every separate thing in U SURVIVED and U WALKED. What did each one make this person learn to do? Which of them helps with something in U HELP, U LEARNED or U LOVE?
+The five questions, in this order, each about a DIFFERENT thing they wrote as far as there are enough:
+1. U SURVIVED, people: how they treat other people now because of it. Keep it open: do not name the good thing they might do ("make others feel welcome").
+2. U SURVIVED, standing alone: what they learned to do or decide by themselves because of it.
+3. U SURVIVED + U HELP: what that hard time taught them that they use when people come to them for one thing in U HELP. Pick a hard time and a kind of help that need the same strength (being shy and helping nervous friends; a sick parent and calming a brother).
+4. U WALKED, the hardest part: what was hardest in that part of their life, and what they did about it. Always ask both halves.
+5. U WALKED, seen from inside: what they know or notice from that part of their life that people who have not lived it miss. Only when it is really the same activity as something in U LOVE, U HELP or U LEARNED, ask what it taught them about that (co-parenting a child and children's activities; weekends in a garage and fixing cars).
+Never force a pair. A bus ride says nothing about baking, a newspaper round says nothing about coding, a lost match says nothing about carrying bags. When nothing truly belongs together, ask about the hard time or that part of their life alone, from a side the other questions do not cover.
+How each question is written:
+- 10-26 words and only ONE question mark. It may open with a short fact they wrote: "People ask you for help with problems at work. What did a hard relationship teach you that you use with them?"
+- It names the real thing they wrote (the place, the person, the task), so it could not be sent to another student unchanged.
+- It can be answered in one short sentence, straight away. Ask "What did you learn to do...", "What do you do now when...", "What did you do about...", "What do you notice...". Do not ask how it "changed the way you see" something, what "responsibility" means to them, or what "helped you keep going": students answer those with empty words.
+- The five questions start in different ways and none could have the same answer as another.
+- Every word is one a 15-year-old uses. Never use "shape", "influence", "navigate", "impact", "journey", "perspective", "adapt", "overcome".
+- Be gentle. Name a hard time softly ("after losing your father", "when things were hard at home", "after a hard relationship", "when your mom was sick", "when reading was hard"), without naming an illness, disability, abuse, fights or deportation, and without words like "harmful", "toxic" or "narcissistic". Never ask them to describe the painful event itself, never ask why it happened, and never blame them. If they wrote that nothing hard happened, ask about small everyday challenges instead.
+- Do not suggest the answer. Do not comment on what they went through ("that was hard", "that took patience") or praise them. Do not add facts they did not write, or ask about two different events at once.
 ${inputCheckRules(Object.keys(FIVE_U_FIELDS))}`,
         prompt: fiveUsBlock(input),
         softCheck: (d) => {
-          const long = d.inputCheck.clear && d.followUpQuestions.find((q) => q.trim().split(/\s+/).length > 20)
-          return long ? `follow-up questions must be short (6-16 words); this one is too long: "${long}"` : null
+          const harsh = d.inputCheck.clear && d.followUpQuestions.join(' ').match(HARSH)
+          if (harsh) return `follow-up questions must be gentle: do not say "${harsh[0]}", say it softly ("when things were hard at home", "after a hard relationship", "when your mom was sick")`
+          const long = d.inputCheck.clear && d.followUpQuestions.find((q) => q.trim().split(/\s+/).length > 30)
+          return long ? `follow-up questions must be short (10-26 words); this one is too long: "${long}"` : null
         },
         check: (d) => (!d.inputCheck.clear || new Set(d.themes.map((t) => t.u)).size === 5 ? null : 'themes must cover each of the five U keys exactly once'),
       })

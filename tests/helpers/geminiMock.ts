@@ -12,7 +12,7 @@ export type Behavior =
   | { kind: 'blocked' }
   | { kind: 'custom'; body: unknown }
 
-export type MockCall = { model: string; stage: string; apiKeyPresent: boolean; at: number }
+export type MockCall = { model: string; stage: string; apiKeyPresent: boolean; at: number; schema: string; prompt: string }
 
 const U = ['love', 'help', 'learned', 'survived', 'walked'] as const
 
@@ -50,8 +50,8 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
       return {
         statement: prompt.includes('MOCK_GENERIC')
           ? 'My unfair advantage is combining what I love with how I help people.'
-          : 'My unfair advantage is helping kids in my neighbourhood learn to read for after-school families, because I teach reading and I grew up learning English from scratch.',
-        explanation: 'Families with kids who struggle to read need patient help close to home. You teach reading and you know what it is like to learn a language from scratch. Learning English yourself taught you where readers get stuck.',
+          : 'My unfair advantage is that I have learned to help kids read words they are stuck on, and be patient when English is new.',
+        explanation: 'You turn learning English from scratch into patient help for kids who are stuck on a word.',
         grounding: [
           { claim: 'Loves this work', source: 'love', quote: firstWords(words) },
           { claim: 'People ask for help', source: 'help', quote: firstWords(help) },
@@ -63,16 +63,16 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
     case 'job_roles':
       return {
         roles: [
-          { title: 'Community Program Coordinator', whyFit: 'You help people and organise them.', searchQuery: 'program coordinator', risk: 'Low', keywords: ['program coordination', 'community outreach'], firstStep: 'Plan one free reading hour at the library and write up how it went.', employerTypes: ['community nonprofits', 'public libraries'] },
-          { title: 'Customer Success Associate', whyFit: 'People come to you for help.', searchQuery: 'customer success', risk: 'Neutral', keywords: ['customer support'], firstStep: 'Write a one-page guide that answers the questions neighbours ask you most.', employerTypes: ['community nonprofits', 'public libraries'] },
-          { title: 'Peer Mentor', whyFit: 'Your story helps others.', searchQuery: 'peer mentor', risk: 'Low', keywords: [], firstStep: 'Write down your own story as a short talk you could give to new arrivals.', employerTypes: ['community nonprofits', 'public libraries'] },
-          { title: 'Role 4', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 4', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
-          { title: 'Role 5', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 5', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
-          { title: 'Role 6', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 6', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
-          { title: 'Role 7', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 7', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
-          { title: 'Role 8', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 8', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
-          { title: 'Role 9', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 9', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
-          { title: 'Role 10', whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 10', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Community Program Coordinator', emerging: false, whyFit: 'You help people and organise them.', searchQuery: 'program coordinator', risk: 'Low', keywords: ['program coordination', 'community outreach'], firstStep: 'Plan one free reading hour at the library and write up how it went.', employerTypes: ['community nonprofits', 'public libraries'] },
+          { title: 'Customer Success Associate', emerging: false, whyFit: 'People come to you for help.', searchQuery: 'customer success', risk: 'Neutral', keywords: ['customer support'], firstStep: 'Write a one-page guide that answers the questions neighbours ask you most.', employerTypes: ['community nonprofits', 'public libraries'] },
+          { title: 'Peer Mentor', emerging: true, whyFit: 'Your story helps others.', searchQuery: 'peer mentor', risk: 'Low', keywords: [], firstStep: 'Write down your own story as a short talk you could give to new arrivals.', employerTypes: ['community nonprofits', 'public libraries'] },
+          { title: 'Role 4', emerging: false, whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 4', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 5', emerging: false, whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 5', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 6', emerging: false, whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 6', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 7', emerging: false, whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 7', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 8', emerging: false, whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 8', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 9', emerging: false, whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 9', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
+          { title: 'Role 10', emerging: false, whyFit: 'You help neighbours with everyday problems.', searchQuery: 'role 10', risk: 'Neutral', keywords: [], firstStep: 'Help one neighbour this week and write down what you did.', employerTypes: ['local charities', 'city services'] },
         ],
       }
     case 'business_ideas':
@@ -87,6 +87,7 @@ export function outputFor(stage: string, system: string, prompt: string): unknow
           { title: 'Form-filling help desk', problem: 'Newcomers get stuck on official forms.', solution: 'Saturday help desk at the library.', audience: 'New arrivals', risk: 'Low', whyFit: 'Neighbours ask you to fill forms.', assumptions: [], evidence: [], keywords: ['local help', 'small business', 'community'], firstStep: 'Offer a free first session to 3 people this Saturday.' },
           { title: 'Family shop bookkeeping', problem: 'Small family shops lose track of money.', solution: 'Monthly bookkeeping visits.', audience: 'Family-run shops', risk: 'Neutral', whyFit: 'You taught yourself bookkeeping for your family shop.', assumptions: [], evidence: [], keywords: ['local help', 'small business', 'community'], firstStep: 'Offer a free first session to 3 people this Saturday.' },
           { title: 'English for new arrivals', problem: 'Teenagers who just moved struggle with English at school.', solution: 'After-school English and reading group.', audience: 'Newly arrived teens', risk: 'Low', whyFit: 'You learned English from scratch at fifteen.', assumptions: [], evidence: [], keywords: ['local help', 'small business', 'community'], firstStep: 'Offer a free first session to 3 people this Saturday.' },
+          ...Array.from({ length: Number(system.match(/EXACTLY (\d+)/)?.[1] ?? 5) - 5 }, (_, i) => ({ title: `Extra idea ${i + 1}`, problem: 'Newcomers need help with everyday tasks.', solution: 'I sit with them once a week.', audience: 'New arrivals', risk: 'Low', whyFit: 'U WALKED: You know this life.', assumptions: [], evidence: [], keywords: ['local help', 'small business', 'community'], firstStep: 'Offer a free first session to 3 people this Saturday.' })),
         ],
       }
     case 'portfolio_job':
@@ -181,7 +182,7 @@ export async function startGeminiMock(opts: { port?: number; delayMs?: number } 
       const system = body.systemInstruction?.parts?.[0]?.text ?? ''
       const stage = system.match(/^Task: (\S+)/)?.[1] ?? 'unknown'
       const prompt = body.contents?.[0]?.parts?.map((p) => p.text ?? '').join('\n') ?? ''
-      calls.push({ model, stage, apiKeyPresent: !!req.headers['x-goog-api-key'], at: Date.now() })
+      calls.push({ model, stage, apiKeyPresent: !!req.headers['x-goog-api-key'], at: Date.now(), schema: JSON.stringify((body as { generationConfig?: { responseJsonSchema?: unknown } }).generationConfig?.responseJsonSchema ?? null), prompt })
       const b = queue.shift() ?? defaultBehavior
       if (delayMs) await new Promise((r) => setTimeout(r, delayMs))
       const send = (status: number, payload: unknown) => {

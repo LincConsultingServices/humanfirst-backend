@@ -134,6 +134,7 @@ export class GeminiService {
 
     return this.run(opts.ctx, opts.stage, opts.tier, system.length + opts.prompt.length, maxOut * 2, async (call) => {
       let lastProblem = ''
+      let usable: z.infer<S> | null = null // honest first answer with only a style problem: better than an error if the rewrite fails
       for (let attempt = 0; attempt < 2; attempt++) {
         const res = await call({
           systemInstruction: { parts: [{ text: system }] },
@@ -152,9 +153,11 @@ export class GeminiService {
           // Gemini was not told the limits of a loose schema, so a slightly long text is trimmed, not rejected.
           const parsed = opts.looseSchema ? parseTrimmed(opts.schema, raw) : opts.schema.safeParse(raw)
           if (parsed.success) {
-            const domain = opts.check?.(parsed.data) ?? (attempt === 0 ? (opts.softCheck?.(parsed.data) ?? null) : null)
-            if (!domain) return parsed.data
-            problem = domain
+            const hard = opts.check?.(parsed.data) ?? null
+            const style = !hard && attempt === 0 ? (opts.softCheck?.(parsed.data) ?? null) : null
+            if (!hard && !style) return parsed.data
+            if (style) usable = parsed.data
+            problem = (hard ?? style)!
           } else {
             problem = parsed.error.issues.slice(0, 4).map((i) => `${i.path.join('.') || 'root'}: ${i.message}`).join('; ')
           }
@@ -168,6 +171,7 @@ export class GeminiService {
           contents.push({ role: 'user', parts: [{ text: `Your previous reply was rejected: ${problem}. Reply again with the complete corrected JSON only. Use only facts the user gave.` }] })
         }
       }
+      if (usable) return usable
       throw Object.assign(new ProviderFailure('invalid_output', 200, true), { problem: lastProblem })
     })
   }

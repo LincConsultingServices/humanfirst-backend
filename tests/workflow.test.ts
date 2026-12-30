@@ -115,6 +115,29 @@ describe('full workflow', () => {
     expect(t.gemini.calls.length).toBe(before + 1)
   })
 
+  it('builds ideas and jobs for the picked problems, and marks emerging titles', async () => {
+    await runWorkflow(t, 'u_picked', 'advantage')
+    const c = client(t, 'u_picked')
+    const location = { city: 'Houston', region: 'TX', country: 'US' }
+    const painPoints = ['Parents nearby cannot find affordable help. (who has it: Local parents)']
+    const biz = await c.post('/api/v1/business/discover', { location, painPoints, count: 7 })
+    expect(biz.json().data.opportunities).toHaveLength(7)
+    const jobs = await c.post('/api/v1/jobs/discover', { location, painPoints })
+    const mentor = jobs.json().data.aiSuggested.find((j: { title: string }) => j.title === 'Peer Mentor')
+    expect(mentor.emerging).toBe(true)
+    expect(jobs.json().data.aiSuggested.filter((j: { emerging: boolean }) => j.emerging)).toHaveLength(1)
+    const sel = await c.post('/api/v1/opportunities/select', { kind: 'job', opportunityId: mentor.id, rank: 1 })
+    expect(sel.statusCode).toBe(201)
+    expect((await c.get('/api/v1/opportunities/selected')).json().data[0].title).toBe('Peer Mentor')
+    expect((await c.post('/api/v1/business/discover', { location, count: 50 })).statusCode).toBe(400)
+    // all 3 problems written by hand → 10 new ideas; Gemini refuses the size limits of a list this long
+    const ten = await c.post('/api/v1/business/discover', { location, painPoints, count: 10 })
+    expect(ten.json().data.opportunities).toHaveLength(10)
+    const asked = t.gemini.calls.filter((x) => x.stage === 'business_ideas').at(-1)!
+    expect(asked.schema).not.toContain('maxItems')
+    expect(asked.prompt).toContain('PICKED PROBLEMS')
+  })
+
   it('stage preconditions return 409', async () => {
     const c = client(t, 'u_pre')
     expect((await c.post('/api/v1/advantage/generate', {})).statusCode).toBe(409)

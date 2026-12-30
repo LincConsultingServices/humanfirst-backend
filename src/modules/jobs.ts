@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { hasUrl, inventedQualifications } from '../ai/guards.js'
 import { precheck } from '../ai/inputCheck.js'
-import { BASE_RULES, PROMPT_VERSION } from '../ai/prompts.js'
+import { BASE_RULES, HUMAN_EDGE, PROMPT_VERSION, SOFT_WORDS } from '../ai/prompts.js'
 import type { Deps } from '../deps.js'
 import { many, tx } from '../db/client.js'
 import { Location, locationText, parse, Regenerate, runStage, Uuid } from '../lib/http.js'
@@ -20,6 +20,8 @@ const Body = z.object({
   advantageId: Uuid.optional(),
   location: Location,
   keywords: z.array(z.string().trim().min(2).max(60)).max(5).default([]),
+  /** The problems the person picked: when given, every job solves one of them. */
+  painPoints: z.array(z.string().trim().min(5).max(500)).max(3).default([]),
   regenerate: Regenerate,
 })
 
@@ -27,6 +29,7 @@ const Roles = z.object({
   roles: z
     .array(z.object({
         title: z.string().min(2).max(120),
+        emerging: z.boolean(),
         whyFit: z.string().min(10).max(400),
         searchQuery: z.string().min(2).max(80),
         risk: z.enum(['Low', 'Neutral', 'High']),
@@ -60,6 +63,10 @@ export type JobRow = {
   created_at: Date
 }
 
+/** A new kind of job title is stored as "Title (Emerging)"; every screen and later step gets the plain title. */
+const EMERGING = ' (Emerging)'
+export const plainTitle = (title: string) => (title.endsWith(EMERGING) ? title.slice(0, -EMERGING.length) : title)
+
 export const toJobDto = (r: JobRow) => ({
   id: r.id,
   kind: 'job' as const,
@@ -68,7 +75,8 @@ export const toJobDto = (r: JobRow) => ({
   label: r.source_type === 'verified_listing' ? `Live listing from ${r.source_name}` : r.source_type === 'web_search_result' ? 'Web search result (not a confirmed vacancy)' : 'AI-suggested role (not a job listing)',
   sourceName: r.source_name,
   sourceUrl: r.source_url,
-  title: r.title,
+  title: plainTitle(r.title),
+  emerging: r.title.endsWith(EMERGING),
   company: r.company,
   location: r.location,
   description: r.description,
@@ -104,10 +112,11 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
       const five = await loadFiveUs(deps.db, ctx.userId, adv.five_us_response_id)
       precheck(body.location, LOCATION_FIELDS, LOCATION_ASK)
       precheck(Object.fromEntries(body.keywords.map((k, i) => [`keyword_${i}`, k])), Object.fromEntries(body.keywords.map((k, i) => [`keyword_${i}`, `keyword “${k}”`])), 'Please use real words for keywords, or leave them out.')
+      precheck(Object.fromEntries(body.painPoints.map((p, i) => [`problem_${i + 1}`, p])), Object.fromEntries(body.painPoints.map((_, i) => [`problem_${i + 1}`, `problem ${i + 1}`])), 'Please describe the problem in real words.')
       const where = locationText(body.location)
       const keywords = body.keywords.map(norm)
       const provider = deps.jobs?.name ?? null
-      const discoveryHash = hashInput({ adv: adv.id, where: where.toLowerCase(), keywords, provider, v: PROMPT_VERSION })
+      const discoveryHash = hashInput({ adv: adv.id, where: where.toLowerCase(), keywords, painPoints: body.painPoints, provider, v: PROMPT_VERSION })
 
       if (!body.regenerate) {
         const existing = await many<JobRow>(deps.db, 'SELECT * FROM job_opportunities WHERE user_id = $1 AND discovery_hash = $2 ORDER BY source_type, created_at', [ctx.userId, discoveryHash])
@@ -125,12 +134,14 @@ export default async function routes(app: FastifyInstance, deps: Deps) {
         system: `${BASE_RULES}
 Suggest EXACTLY 10 different job titles this person could realistically pursue, based on their unfair advantage and Five U's, for the location given.
 These are ROLE IDEAS, not vacancies: never name a hiring company, never include a URL, never say a role is open.
-whyFit: ONE sentence, 8-20 words, speaking to them as "you", naming one thing they said that fits this job. Use a different detail for different jobs where possible. searchQuery: 2-5 plain words a job board search would use.
-risk: how exposed the role is to AI automation (Low = needs human trust, presence or judgment; High = mostly routine screen work).
+title: a real title they can search on LinkedIn or Indeed. emerging: true only for a new kind of title that is still rare on job boards; at most 2 of the 10.
+${body.painPoints.length ? 'EVERY job must let them work on one of the PICKED PROBLEMS; cover all of those problems across the 10 jobs.' : ''}
+whyFit: ${body.painPoints.length ? 'the solution only they can bring. ONE sentence, 10-22 words, starting with "I": what they would do in this job about one picked problem, and the lesson or skill of theirs that lets them do it. It is a plan, so say "I would" or "I can", never that they already did this job.' : 'ONE sentence, 8-20 words, speaking to them as "you", naming one thing they said that fits this job.'} Use a different detail for different jobs where possible. ${SOFT_WORDS} searchQuery: 2-5 plain words a job board search would use.
+${HUMAN_EDGE}
 keywords: up to 5 resume keywords for the role that the person can back up from their own words.
 firstStep: ONE sentence of at most 22 words, starting with a verb: one small portfolio project or action they can do this week, with no money, to show they can do this role.
 employerTypes: 2-4 KINDS of employers that hire for this role in or near the location (e.g. "credit unions in Austin", "community nonprofits"). Kinds only, never a company name.`,
-        prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words:\n${words}\n\nLocation: ${where}\nKeywords they care about: ${keywords.join(', ') || '(none)'}`,
+        prompt: `Unfair advantage: ${adv.statement}\n${adv.explanation}\n\nTheir own words:\n${words}\n\nLocation: ${where}\nKeywords they care about: ${keywords.join(', ') || '(none)'}${body.painPoints.length ? `\n\nPICKED PROBLEMS:\n${body.painPoints.map((p, i) => `${i + 1}. ${p}`).join('\n')}` : ''}`,
         check: (d) => {
           if (d.roles.some((x) => hasUrl(`${x.title} ${x.whyFit} ${x.searchQuery}`))) return 'do not include URLs'
           return inventedQualifications(d.roles.map((x) => `${x.whyFit}\n${x.firstStep}`).join('\n'), words)
@@ -168,7 +179,7 @@ employerTypes: 2-4 KINDS of employers that hire for this role in or near the loc
           const ins = await c.query<JobRow>(
             `INSERT INTO job_opportunities (user_id, advantage_id, discovery_hash, source_type, title, location, why_fit, ai_risk, keywords, first_step, employer_types)
              VALUES ($1,$2,$3,'ai_suggested_role',$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-            [ctx.userId, adv.id, discoveryHash, role.title, where, role.whyFit, role.risk, role.keywords, role.firstStep, role.employerTypes],
+            [ctx.userId, adv.id, discoveryHash, role.emerging ? `${plainTitle(role.title)}${EMERGING}` : plainTitle(role.title), where, role.whyFit, role.risk, role.keywords, role.firstStep, role.employerTypes],
           )
           out.push(ins.rows[0])
         }
